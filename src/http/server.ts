@@ -162,7 +162,20 @@ export async function buildServer(
       })
     }
 
-    // Unmapped Fastify errors (e.g. 415 unsupported media type) must not
+    // A body in a content type with no registered parser (anything but
+    // JSON) is the client's error, not a server fault. Same envelope code as
+    // the oversized-body case; Fastify's own message is not exposed.
+    if (error.code === "FST_ERR_CTP_INVALID_MEDIA_TYPE") {
+      return reply.status(415).send({
+        data: null,
+        error: {
+          code: "VALIDATION_ERROR",
+          message: "Unsupported media type; use application/json",
+        },
+      })
+    }
+
+    // Unmapped Fastify errors must not
     // leak Fastify's status or message into the public envelope; unexpected
     // failures are always 500 INTERNAL_ERROR. The cause is logged here
     // because the envelope deliberately hides it.

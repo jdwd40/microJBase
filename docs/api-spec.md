@@ -157,6 +157,7 @@ Returns `204` when deleted. Returns `404 ROW_NOT_FOUND` when missing or hidden b
 | 409 | `EMAIL_ALREADY_REGISTERED` | Normalised email already exists |
 | 409 | `CONFLICT` | Constraint (unique, foreign key, check, not-null) or row-level security conflict, disclosed generically |
 | 413 | `VALIDATION_ERROR` | Body exceeds configured maximum |
+| 415 | `VALIDATION_ERROR` | Request body in a media type other than JSON |
 | 429 | `RATE_LIMITED` | Auth, admin or shared-mode credential rate limit exceeded |
 | 500 | `INTERNAL_ERROR` | Unexpected failure |
 | 503 | `DATABASE_UNAVAILABLE` | PostgreSQL unavailable |

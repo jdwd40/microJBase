@@ -58,7 +58,7 @@ Deferred from the Red review; see PR #23 body and
   unit/integration covered instead).
 - Rate-limiter eviction behaviour at maximum entries.
 - Catch-all 404 uses `TABLE_NOT_FOUND` naming even for non-table routes.
-- Fastify's default 415 mapping not customized.
+- Unsupported request media types return 415 with the standard envelope.
 - Runtime privilege-check placement could be factored into the database
   module.
 - No policy-expression introspection endpoint (by design).
