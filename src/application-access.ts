@@ -14,9 +14,12 @@ import {
 import {
   buildTableRegistry,
   createPostgresDataRepository,
+  readTableCatalogueFingerprint,
   quoteIdentifier,
+  type TransactionContext,
   type TransactionRunner,
 } from "./database/index.js"
+import type { TableRegistry } from "./contracts/index.js"
 
 export interface ApplicationAccess {
   exchange(app: string, bearer: string | null): Promise<string>
@@ -58,9 +61,56 @@ function credential(app: string, bearer: string | null) {
   return digest
 }
 
+const REGISTRY_CACHE_LIMIT = 256
+
 export function createApplicationAccess(
   runner: TransactionRunner,
 ): ApplicationAccess {
+  // Verified table metadata per (alias, schema, table), reused while the
+  // table's catalogue fingerprint is unchanged: one catalogue query per
+  // request instead of a full re-verification. Authentication, alias
+  // resolution, the table lock and the boundary-policy check still run on
+  // every request.
+  const registryCache = new Map<
+    string,
+    { fingerprint: string; registry: TableRegistry }
+  >()
+
+  async function verifiedRegistry(
+    ctx: TransactionContext,
+    alias: string,
+    schema: string,
+    table: string,
+  ): Promise<TableRegistry> {
+    const key = JSON.stringify([alias, schema, table])
+    const fingerprint = await readTableCatalogueFingerprint(
+      ctx.query,
+      schema,
+      table,
+    )
+    const cached = registryCache.get(key)
+    if (
+      fingerprint !== null &&
+      cached !== undefined &&
+      cached.fingerprint === fingerprint
+    ) {
+      return cached.registry
+    }
+    registryCache.delete(key)
+    const registry = await buildTableRegistry(
+      { mappings: [{ alias, schema, table }] },
+      ctx,
+    )
+    if (fingerprint !== null) {
+      if (registryCache.size >= REGISTRY_CACHE_LIMIT) {
+        const oldest = registryCache.keys().next().value
+        if (oldest !== undefined) registryCache.delete(oldest)
+      }
+      registryCache.set(key, { fingerprint, registry })
+    }
+    return registry
+  }
+
   return {
     async exchange(app, bearer) {
       const digest = credential(app, bearer)
@@ -179,13 +229,11 @@ export function createApplicationAccess(
         )
         if (!boundary.rowCount)
           throw new AppError("TABLE_NOT_FOUND", "Table not found", 404)
-        const registry = await buildTableRegistry(
-          {
-            mappings: [
-              { alias, schema: target.schema_name, table: target.table_name },
-            ],
-          },
+        const registry = await verifiedRegistry(
           ctx,
+          alias,
+          target.schema_name,
+          target.table_name,
         ).catch((err: unknown) => {
           throw hideTableDetails(err)
         })
