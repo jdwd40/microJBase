@@ -48,13 +48,7 @@ interface TableVerification {
   hasDelete: boolean
 }
 
-const ALIAS_PATTERN = /^[a-z][a-z0-9_]{0,62}$/
 const IDENTIFIER_PATTERN = /^[a-z_][a-z0-9_]*$/i
-const FORBIDDEN_SCHEMAS = new Set([
-  "microjbase",
-  "pg_catalog",
-  "information_schema",
-])
 
 function assertIdentifier(name: string, context: string): void {
   if (!IDENTIFIER_PATTERN.test(name)) {
@@ -65,104 +59,6 @@ function assertIdentifier(name: string, context: string): void {
       { [context]: name },
     )
   }
-}
-
-function parseMappings(
-  raw: string | undefined,
-): readonly ExposedTableMapping[] {
-  if (raw === undefined || raw.trim().length === 0) {
-    return []
-  }
-
-  const entries = raw.split(",").map((entry) => entry.trim())
-  const seenAliases = new Set<string>()
-  const seenTargets = new Set<string>()
-  const mappings: ExposedTableMapping[] = []
-
-  for (const entry of entries) {
-    if (entry.length === 0) {
-      throw new AppError(
-        "VALIDATION_ERROR",
-        "MICROJBASE_TABLES contains an empty entry",
-        400,
-        { variable: "MICROJBASE_TABLES" },
-      )
-    }
-
-    const separatorIndex = entry.indexOf("=")
-    if (separatorIndex <= 0 || separatorIndex === entry.length - 1) {
-      throw new AppError(
-        "VALIDATION_ERROR",
-        `MICROJBASE_TABLES entry "${entry}" must be in the form alias=schema.table`,
-        400,
-        { variable: "MICROJBASE_TABLES" },
-      )
-    }
-
-    const alias = entry.slice(0, separatorIndex).trim()
-    const target = entry.slice(separatorIndex + 1).trim()
-
-    if (!ALIAS_PATTERN.test(alias)) {
-      throw new AppError(
-        "VALIDATION_ERROR",
-        `MICROJBASE_TABLES alias "${alias}" must match ${ALIAS_PATTERN.source}`,
-        400,
-        { variable: "MICROJBASE_TABLES" },
-      )
-    }
-
-    const parsed = parseTableTarget(target)
-
-    if (seenAliases.has(alias)) {
-      throw new AppError(
-        "VALIDATION_ERROR",
-        `MICROJBASE_TABLES alias "${alias}" is defined more than once`,
-        400,
-        { variable: "MICROJBASE_TABLES" },
-      )
-    }
-    seenAliases.add(alias)
-
-    const targetKey = `${parsed.schema}.${parsed.table}`
-    if (seenTargets.has(targetKey)) {
-      throw new AppError(
-        "VALIDATION_ERROR",
-        `MICROJBASE_TABLES target "${targetKey}" is mapped more than once`,
-        400,
-        { variable: "MICROJBASE_TABLES" },
-      )
-    }
-    seenTargets.add(targetKey)
-
-    mappings.push({ alias, schema: parsed.schema, table: parsed.table })
-  }
-
-  return mappings
-}
-
-function parseTableTarget(target: string): { schema: string; table: string } {
-  const parts = target.split(".")
-  if (parts.length !== 2 || parts[0]?.length === 0 || parts[1]?.length === 0) {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      `MICROJBASE_TABLES target "${target}" must be schema.table`,
-      400,
-      { variable: "MICROJBASE_TABLES" },
-    )
-  }
-  const schema = parts[0] as string
-  const table = parts[1] as string
-
-  if (FORBIDDEN_SCHEMAS.has(schema.toLowerCase())) {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      `MICROJBASE_TABLES schema "${schema}" cannot be exposed`,
-      400,
-      { variable: "MICROJBASE_TABLES" },
-    )
-  }
-
-  return { schema, table }
 }
 
 class VerifiedTableRegistry implements TableRegistry {
@@ -342,14 +238,6 @@ export async function buildTableRegistry(
   }
 
   return new VerifiedTableRegistry(exposedTables)
-}
-
-export async function buildTableRegistryFromEnv(
-  raw: string | undefined,
-  deps: RegistryBuildDependencies,
-): Promise<TableRegistry> {
-  const mappings = parseMappings(raw)
-  return buildTableRegistry({ mappings }, deps)
 }
 
 async function verifyTable(

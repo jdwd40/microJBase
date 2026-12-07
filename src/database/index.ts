@@ -37,7 +37,6 @@ export {
 export {
   buildTableRegistry,
   readTableCatalogueFingerprint,
-  buildTableRegistryFromEnv,
   quoteIdentifier,
   quoteTableIdentifier,
   type ExposedTableMapping,
