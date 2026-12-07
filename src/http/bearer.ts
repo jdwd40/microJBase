@@ -14,22 +14,16 @@ const BEARER_PREFIX_LOWER = "bearer "
 export function extractBearerToken(
   header: string | string[] | undefined,
 ): string | null {
-  if (header === undefined || header === "") {
+  // Multiple Authorization headers are invalid.
+  const raw = Array.isArray(header)
+    ? header.length === 1
+      ? header[0]
+      : undefined
+    : header
+  const value = raw?.trim()
+  if (!value) {
     return null
   }
-
-  let value: string
-  if (Array.isArray(header)) {
-    // Multiple Authorization headers are invalid.
-    if (header.length !== 1) {
-      return null
-    }
-    value = header[0] ?? ""
-  } else {
-    value = header
-  }
-
-  value = value.trim()
 
   // Must be exactly `Bearer <token>`; be case-sensitive except for the
   // leading `Bearer` word, which we accept in either casing per RFC 9110.
@@ -40,15 +34,7 @@ export function extractBearerToken(
     return null
   }
 
-  const prefixLength =
-    value.length >= BEARER_PREFIX.length &&
-    value.slice(0, BEARER_PREFIX.length).toLowerCase() === BEARER_PREFIX_LOWER
-      ? BEARER_PREFIX.length
-      : BEARER_PREFIX_LOWER.length
-  const token = value.slice(prefixLength).trim()
-  if (token.length === 0) {
-    return null
-  }
-
-  return token
+  // Both prefixes are 7 characters, and `value` is trimmed, so a value that
+  // starts with "Bearer " always has a non-empty token after the prefix.
+  return value.slice(BEARER_PREFIX.length).trim()
 }

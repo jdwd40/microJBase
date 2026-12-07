@@ -37,4 +37,28 @@ describe("extractBearerToken", () => {
   it("returns the token from a single-element array", () => {
     expect(extractBearerToken(["Bearer abc123"])).toBe("abc123")
   })
+
+  it("returns a single-character token", () => {
+    expect(extractBearerToken("Bearer x")).toBe("x")
+    expect(extractBearerToken("bearer x")).toBe("x")
+  })
+
+  it("trims surrounding and separating whitespace", () => {
+    expect(extractBearerToken("  Bearer   abc123 \t")).toBe("abc123")
+  })
+
+  it("returns null when only whitespace follows the scheme", () => {
+    expect(extractBearerToken("Bearer    ")).toBeNull()
+    expect(extractBearerToken("   ")).toBeNull()
+  })
+
+  it("returns null for empty or blank single-element arrays and empty arrays", () => {
+    expect(extractBearerToken([])).toBeNull()
+    expect(extractBearerToken([""])).toBeNull()
+    expect(extractBearerToken(["   "])).toBeNull()
+  })
+
+  it("rejects a scheme without the separating space", () => {
+    expect(extractBearerToken("Bearerabc123")).toBeNull()
+  })
 })
