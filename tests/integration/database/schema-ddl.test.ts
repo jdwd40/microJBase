@@ -285,7 +285,7 @@ describe("schema DDL executor against real PostgreSQL", () => {
     ).rejects.toMatchObject({ code: "CONFLICT", status: 409 })
   })
 
-  it("maps duplicate_table to a safe CONFLICT and leaves no history row", async () => {
+  it("maps duplicate_table to a safe CONFLICT and records the failure", async () => {
     logSink.length = 0
     await expect(
       executor.execute(compileCreateTable(notesSpec("real_notes")), {
@@ -300,9 +300,13 @@ describe("schema DDL executor against real PostgreSQL", () => {
       message: "Relation already exists",
     })
 
-    // The row and the DDL commit or roll back together: a failed attempt
-    // leaves no running row behind for retries to wedge on.
-    expect(await historyRow("v0206-dup-1")).toBeNull()
+    // The DDL and its running row roll back together, so no running row is
+    // left for retries to wedge on; the failure is then recorded on its own.
+    expect(await historyRow("v0206-dup-1")).toEqual({
+      status: "failed",
+      error_code: "CONFLICT",
+      result: null,
+    })
   })
 
   it("maps a missing schema to TABLE_NOT_FOUND without leaking internals", async () => {
@@ -406,9 +410,9 @@ describe("schema DDL executor against real PostgreSQL", () => {
     const keys = ["v0206-race-a", "v0206-race-b"] as const
     const statuses = await Promise.all(keys.map((key) => historyRow(key)))
     const kinds = statuses.map((row) => row?.status ?? null).sort()
-    // The loser's DDL and history row rolled back together; only the winner
-    // has a durable succeeded record.
-    expect(kinds).toEqual([null, "succeeded"])
+    // The loser's DDL rolled back and its failure was recorded; only the
+    // winner has a succeeded record.
+    expect(kinds).toEqual(["failed", "succeeded"])
   })
 
   it("rolls back every statement when a later statement in the transaction fails", async () => {
@@ -422,8 +426,43 @@ describe("schema DDL executor against real PostgreSQL", () => {
       }),
     ).rejects.toMatchObject({ code: "CONFLICT" })
     expect(await tableExists(APP_SCHEMA, "rollback_notes")).toBe(false)
-    // No durable row remains: the history insert shared the DDL transaction.
-    expect(await historyRow("v0206-rollback-1")).toBeNull()
+    // Only the failure is recorded: the running row shared the DDL
+    // transaction and rolled back with it.
+    expect(await historyRow("v0206-rollback-1")).toMatchObject({
+      status: "failed",
+    })
+  })
+
+  it("retries a recorded failure under the same key once the cause is gone", async () => {
+    const spec = notesSpec("retry_notes")
+    await withClient(adminDatabaseUrl as string, (admin) =>
+      admin.query(
+        `CREATE TABLE ${quoteIdentifier(APP_SCHEMA)}.${quoteIdentifier("retry_notes")} (x int)`,
+      ),
+    )
+    const options = {
+      idempotencyKey: "v0206-retry-1",
+      commandType: "schema.table.create",
+      command: { schema: APP_SCHEMA, table: "retry_notes" },
+      actor: "operator",
+    }
+    await expect(
+      executor.execute(compileCreateTable(spec), options),
+    ).rejects.toMatchObject({ code: "CONFLICT" })
+    expect(await historyRow("v0206-retry-1")).toMatchObject({
+      status: "failed",
+      error_code: "CONFLICT",
+    })
+
+    await withClient(adminDatabaseUrl as string, (admin) =>
+      admin.query(
+        `DROP TABLE ${quoteIdentifier(APP_SCHEMA)}.${quoteIdentifier("retry_notes")}`,
+      ),
+    )
+    const outcome = await executor.execute(compileCreateTable(spec), options)
+    expect(outcome).toMatchObject({ dryRun: false, replayed: false })
+    expect(outcome.record?.status).toBe("succeeded")
+    expect(await tableExists(APP_SCHEMA, "retry_notes")).toBe(true)
   })
 
   it("rejects a hand-built plan that did not come from the compiler", async () => {

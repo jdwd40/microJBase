@@ -51,7 +51,10 @@ import {
 } from "./schema-ddl.js"
 import type { Pool } from "./pool.js"
 import { mapCatalogueType } from "./schema-mutations.js"
-import { createSchemaOperationLog } from "./schema-operation-log.js"
+import {
+  createSchemaOperationLog,
+  replayableRecord,
+} from "./schema-operation-log.js"
 import { classifySchemaObject } from "./schema-snapshot.js"
 
 export interface ConstraintCommandBase {
@@ -162,7 +165,7 @@ export function createSchemaConstraintService(
   })
 
   async function hasExistingRecord(idempotencyKey: string): Promise<boolean> {
-    return (await operationLog.get(idempotencyKey)) !== null
+    return replayableRecord(await operationLog.get(idempotencyKey)) !== null
   }
 
   async function readCatalogue(): Promise<SchemaCatalogue> {

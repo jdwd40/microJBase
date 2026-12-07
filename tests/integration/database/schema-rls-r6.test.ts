@@ -394,10 +394,24 @@ describe("R6 locked exposure guard (JDW-28)", () => {
       message: expect.stringMatching(/exposed/),
     })
 
-    // The failed disable left no history and changed nothing: both RLS bits
-    // are still set and the runtime lane still fails closed with an unset
-    // identity instead of seeing every row.
-    await expect(operationRecord("r6-staleguard-disable")).resolves.toBeNull()
+    // The failed disable changed nothing (only the failure is recorded):
+    // both RLS bits are still set and the runtime lane still fails closed
+    // with an unset identity instead of seeing every row.
+    await expect(
+      operationRecord("r6-staleguard-disable"),
+    ).resolves.toMatchObject({ status: "failed" })
+
+    // Retrying the recorded failure under the same key is a new attempt: the
+    // guards run again and it is refused again (no replay-first bypass).
+    await expect(
+      rlsStale.disableRowSecurity({
+        idempotencyKey: "r6-staleguard-disable",
+        actor: "operator",
+        schema: APP_SCHEMA,
+        table: "staleguard",
+        confirm: `${APP_SCHEMA}.staleguard`,
+      }),
+    ).rejects.toMatchObject({ code: "CONFLICT" })
     expect(await readCatalogueTable(APP_SCHEMA, "staleguard")).toEqual({
       hasRowSecurity: true,
       hasForcedRowSecurity: true,

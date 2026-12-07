@@ -607,7 +607,10 @@ describe("V02-07 table lifecycle against real PostgreSQL", () => {
       status: 500,
     })
     expect(await tableExists(APP_SCHEMA, "rollback_me")).toBe(true)
-    expect(await historyRow("v0207-drop-rollback")).toBeNull()
+    expect(await historyRow("v0207-drop-rollback")).toMatchObject({
+      status: "failed",
+      error_code: "INTERNAL_ERROR",
+    })
     expect(await selectValues("rollback_me", "title")).toEqual(["keep me"])
 
     await withClient(adminDatabaseUrl as string, async (admin) => {
@@ -1594,6 +1597,9 @@ describe("R3 review findings (JDW-21)", () => {
       catalogued?.columns.find((entry) => entry.name === "amount")
         ?.renderedType,
     ).toBe("numeric")
-    expect(await historyRow("v0207-r3-stale-convert")).toBeNull()
+    expect(await historyRow("v0207-r3-stale-convert")).toMatchObject({
+      status: "failed",
+      error_code: "CONFLICT",
+    })
   })
 })

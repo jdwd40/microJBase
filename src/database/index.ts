@@ -82,6 +82,7 @@ export {
   type SchemaOperationLogDependencies,
   type SchemaOperationRecord,
   type SchemaOperationStatus,
+  replayableRecord,
 } from "./schema-operation-log.js"
 export {
   MIGRATION_LOCK_KEY_FOR_DISTINCTION,

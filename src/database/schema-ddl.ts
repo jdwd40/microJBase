@@ -1814,6 +1814,57 @@ export function createSchemaDdlExecutor(
     return statements
   }
 
+  // The history row lives in the DDL transaction, so a failed statement
+  // rolls it back with everything else. Record the failure afterwards in its
+  // own short transaction on the same client, under the same advisory lock,
+  // so history shows it and a retry with the same key takes the documented
+  // retry-of-failure path. Best effort: if this fails too, the original
+  // error is still what the caller gets.
+  async function recordFailure(
+    client: pg.PoolClient,
+    options: ExecuteOptions,
+    statements: readonly string[],
+    errorCode: string,
+  ): Promise<void> {
+    try {
+      await client.query("BEGIN")
+      await client.query(ADMIN_TRANSACTION_HARDENING_SQL)
+      await client.query("SELECT pg_advisory_xact_lock($1)", [
+        BigInt.asIntN(64, SCHEMA_DDL_LOCK_KEY),
+      ])
+      const operationLog = deps.createOperationLog((text, values) =>
+        client.query(text, values),
+      )
+      const outcome = await operationLog.begin({
+        idempotencyKey: options.idempotencyKey,
+        commandType: options.commandType,
+        command: options.command,
+        actor: options.actor,
+        statements,
+      })
+      if (outcome.kind === "accepted") {
+        await operationLog.fail(outcome.record.id, errorCode)
+        await client.query("COMMIT")
+        return
+      }
+      // Another caller claimed the key meanwhile; its outcome wins.
+      await rollbackQuietly(client)
+    } catch (recordError: unknown) {
+      await rollbackQuietly(client)
+      deps.logger?.warn(
+        JSON.stringify({
+          level: "warn",
+          event: "schema_ddl_failure_not_recorded",
+          commandType: options.commandType,
+          errorType:
+            recordError instanceof Error
+              ? recordError.constructor.name
+              : typeof recordError,
+        }),
+      )
+    }
+  }
+
   return {
     async execute(
       plan: DdlPlan | readonly DdlPlan[],
@@ -1955,6 +2006,7 @@ export function createSchemaDdlExecutor(
               errorCode: safeError.code,
             }),
           )
+          await recordFailure(client, options, statements, safeError.code)
           throw safeError
         }
       } finally {
