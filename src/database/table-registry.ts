@@ -416,7 +416,8 @@ async function verifyTable(
 
   const deleteResult = await query<{ has: boolean }>(
     "SELECT pg_catalog.has_table_privilege(current_user, $1, 'DELETE') AS has",
-    [`${schema}.${table}`],
+    // Quoted: regclass text input folds unquoted names to lower case.
+    [quoteQualifiedName(schema, table)],
   )
   const deleteRow = deleteResult.rows[0]
   if (deleteRow === undefined) {

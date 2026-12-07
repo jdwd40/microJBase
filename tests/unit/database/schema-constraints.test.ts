@@ -350,10 +350,10 @@ describe("compileVerifyRuntimePrivilegesRevoked", () => {
     const statement = plan.statements[0] ?? ""
     expect(statement.startsWith("DO $microjbase$")).toBe(true)
     expect(statement).toContain(
-      "pg_catalog.has_table_privilege('microjbase_runtime', 'app.todos', 'DELETE')",
+      `pg_catalog.has_table_privilege('microjbase_runtime', '"app"."todos"', 'DELETE')`,
     )
     expect(statement).toContain(
-      "pg_catalog.has_column_privilege('microjbase_runtime', 'app.todos', a.attname, 'SELECT')",
+      `pg_catalog.has_column_privilege('microjbase_runtime', '"app"."todos"', a.attname, 'SELECT')`,
     )
     expect(statement).toContain("USING ERRCODE = '9C002'")
     // No unqualified catalogue reference anywhere in the guard.

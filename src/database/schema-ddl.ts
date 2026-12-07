@@ -1123,7 +1123,11 @@ export function compileVerifyRuntimePrivilegesRevoked(
   assertDdlIdentifier(spec.table)
   assertDdlIdentifier(spec.role)
   const role = quoteLiteral(spec.role)
-  const qualified = quoteLiteral(`${spec.schema}.${spec.table}`)
+  // has_*_privilege parse this text as a regclass, which folds unquoted
+  // names to lower case: quote each part so mixed-case tables resolve.
+  const qualified = quoteLiteral(
+    `${quoteIdentifier(spec.schema)}.${quoteIdentifier(spec.table)}`,
+  )
   const statement = `DO $microjbase$
 BEGIN
   IF pg_catalog.has_table_privilege(${role}, ${qualified}, 'DELETE') THEN

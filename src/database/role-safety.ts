@@ -8,6 +8,8 @@ import type pg from "pg"
 
 import { AppError } from "../core/index.js"
 
+import { quoteQualifiedName } from "./identifier.js"
+
 export interface RoleSafetyResult {
   role: string
   isSuperuser: boolean
@@ -279,7 +281,9 @@ export async function checkRuntimeTablePrivileges(
           pg_catalog.has_table_privilege(current_user, $1, 'UPDATE') AS has_update,
           pg_catalog.has_table_privilege(current_user, $1, 'DELETE') AS has_delete
       `,
-      [`${schema}.${table}`],
+      // regclass text input folds unquoted names to lower case, so a
+      // mixed-case table must be passed quoted.
+      [quoteQualifiedName(schema, table)],
     )
 
     const row = result.rows[0]
