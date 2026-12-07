@@ -3,7 +3,6 @@ import pg from "pg"
 
 import {
   buildTableRegistry,
-  buildTableRegistryFromEnv,
   createPool,
   type Pool,
 } from "../../../src/database/index.js"
@@ -170,61 +169,6 @@ describe("table registry", () => {
     ).rejects.toMatchObject({
       code: "DATABASE_UNAVAILABLE",
       message: expect.stringContaining("Invalid table identifier"),
-    })
-  })
-
-  it("rejects duplicate alias", async () => {
-    await expect(
-      buildTableRegistryFromEnv("todos=public.todos,todos=public.todos", {
-        query: async () => ({
-          rows: [],
-          command: "SELECT",
-          rowCount: 0,
-          oid: 0,
-          fields: [],
-        }),
-      }),
-    ).rejects.toMatchObject({
-      code: "VALIDATION_ERROR",
-      message: expect.stringContaining(
-        'alias "todos" is defined more than once',
-      ),
-    })
-  })
-
-  it("rejects duplicate physical target", async () => {
-    await expect(
-      buildTableRegistryFromEnv("a=public.todos,b=public.todos", {
-        query: async () => ({
-          rows: [],
-          command: "SELECT",
-          rowCount: 0,
-          oid: 0,
-          fields: [],
-        }),
-      }),
-    ).rejects.toMatchObject({
-      code: "VALIDATION_ERROR",
-      message: expect.stringContaining(
-        'target "public.todos" is mapped more than once',
-      ),
-    })
-  })
-
-  it("rejects reserved schema", async () => {
-    await expect(
-      buildTableRegistryFromEnv("bad=microjbase.users", {
-        query: async () => ({
-          rows: [],
-          command: "SELECT",
-          rowCount: 0,
-          oid: 0,
-          fields: [],
-        }),
-      }),
-    ).rejects.toMatchObject({
-      code: "VALIDATION_ERROR",
-      message: expect.stringContaining('schema "microjbase" cannot be exposed'),
     })
   })
 

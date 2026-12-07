@@ -470,4 +470,23 @@ describe("parseConfig schema-admin lane (V02-04)", () => {
     expect(safe.adminTokenSha256).toBe("***")
     expect(JSON.stringify(safe)).not.toContain("aabbccdd")
   })
+
+  it.each([
+    [
+      "todos=public.todos,todos=public.todos",
+      'MICROJBASE_TABLES alias "todos" is defined more than once',
+    ],
+    [
+      "a=public.todos,b=public.todos",
+      'MICROJBASE_TABLES target "public.todos" is mapped more than once',
+    ],
+    [
+      "bad=microjbase.users",
+      'MICROJBASE_TABLES schema "microjbase" cannot be exposed',
+    ],
+  ])("rejects MICROJBASE_TABLES %s", (tables, message) => {
+    expect(() =>
+      parseConfig({ DATABASE_URL: "x", MICROJBASE_TABLES: tables }),
+    ).toThrow(message)
+  })
 })

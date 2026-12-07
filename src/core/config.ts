@@ -300,7 +300,12 @@ function parseBoolean(raw: string | undefined, defaultValue: boolean): boolean {
   )
 }
 
-function parseTableMappings(
+/**
+ * The one MICROJBASE_TABLES parser: `alias=schema.table` entries,
+ * comma-separated. Rejects malformed entries, reserved schemas, and any alias
+ * or physical target that appears more than once.
+ */
+export function parseTableMappings(
   raw: string | undefined,
 ): readonly ExposedTableMapping[] {
   if (raw === undefined || raw.trim().length === 0) {
@@ -309,6 +314,7 @@ function parseTableMappings(
 
   const entries = raw.split(",").map((entry) => entry.trim())
   const seenAliases = new Set<string>()
+  const seenTargets = new Set<string>()
   const mappings: ExposedTableMapping[] = []
 
   for (const entry of entries) {
@@ -353,6 +359,17 @@ function parseTableMappings(
       )
     }
     seenAliases.add(alias)
+
+    const targetKey = `${parsed.schema}.${parsed.table}`
+    if (seenTargets.has(targetKey)) {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        `MICROJBASE_TABLES target "${targetKey}" is mapped more than once`,
+        400,
+        { variable: "MICROJBASE_TABLES" },
+      )
+    }
+    seenTargets.add(targetKey)
 
     mappings.push({ alias, schema: parsed.schema, table: parsed.table })
   }
