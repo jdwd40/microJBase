@@ -145,3 +145,103 @@ describe("write parameters for json columns", () => {
     expect(calls.at(-1)?.values).toEqual(["plain", null])
   })
 })
+
+describe("write value types for non-json columns", () => {
+  const USER_ID = "11111111-1111-4111-8111-111111111111"
+  const ROW_ID = "22222222-2222-4222-8222-222222222222"
+
+  function setup() {
+    const columns = ["id", "title", "done", "rank", "due"]
+    const table: ExposedTable = Object.freeze({
+      alias: "tasks",
+      schema: "public",
+      table: "tasks",
+      primaryKey: "id",
+      readableColumns: columns,
+      insertableColumns: columns,
+      updatableColumns: ["title", "done", "rank", "due"],
+    })
+    attachPrivateMetadata(table, {
+      columnTypes: {
+        id: "uuid",
+        title: "text",
+        done: "boolean",
+        rank: "integer",
+        due: "date",
+      },
+    })
+    const calls: unknown[][] = []
+    const query = async (_text: string, values?: unknown[]) => {
+      calls.push(values ?? [])
+      return { rows: [{ id: ROW_ID }], rowCount: 1 }
+    }
+    const runner: TransactionRunner = {
+      withTransaction: (block) =>
+        block({ query } as unknown as TransactionContext),
+    }
+    return {
+      table,
+      calls,
+      repository: createPostgresDataRepository({ runner }),
+      identity: { userId: USER_ID },
+    }
+  }
+
+  it.each([
+    ["title", ["a", "b"], 'Column "title" must be a string'],
+    ["title", { a: 1 }, 'Column "title" must be a string'],
+    ["title", 5, 'Column "title" must be a string'],
+    ["done", "true", 'Column "done" must be a boolean'],
+    ["done", [true], 'Column "done" must be a boolean'],
+    ["rank", true, 'Column "rank" must be a number or a string'],
+    ["rank", { n: 1 }, 'Column "rank" must be a number or a string'],
+    ["due", 20260701, 'Column "due" must be a string'],
+  ])(
+    "rejects %s = %j with 400 before querying",
+    async (column, value, message) => {
+      const { repository, table, identity, calls } = setup()
+      const attempt = repository.create({
+        identity,
+        table,
+        values: { [column]: value },
+      })
+      await expect(attempt).rejects.toMatchObject({
+        code: "VALIDATION_ERROR",
+        status: 400,
+        message,
+      })
+      expect(calls).toHaveLength(0)
+    },
+  )
+
+  it("applies the same check on update", async () => {
+    const { repository, table, identity, calls } = setup()
+    await expect(
+      repository.updateById({
+        identity,
+        table,
+        id: ROW_ID,
+        values: { title: ["x"] },
+      }),
+    ).rejects.toMatchObject({ code: "VALIDATION_ERROR", status: 400 })
+    expect(calls).toHaveLength(0)
+  })
+
+  it("accepts matching values and null", async () => {
+    const { repository, table, identity, calls } = setup()
+    await repository.create({
+      identity,
+      table,
+      values: { title: "t", done: false, rank: 3, due: "2026-07-01" },
+    })
+    await repository.create({
+      identity,
+      table,
+      values: { title: null, done: null, rank: "12345678901234567890" },
+    })
+    expect(calls).toEqual([
+      ["t", false, 3, "2026-07-01"],
+      [null, null, "12345678901234567890"],
+    ])
+  })
+})

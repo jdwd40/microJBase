@@ -21,6 +21,7 @@ import { quoteIdentifier, quoteQualifiedName } from "./identifier.js"
 import { translatePoolError } from "./pool.js"
 import {
   getPrivateMetadata,
+  describeWriteTypeMismatch,
   isJsonType,
   normalizeType,
   SUPPORTED_TYPES,
@@ -104,8 +105,17 @@ function toParameter(
     return value
   }
   const dataType = verified.columnTypes[column]
-  if (dataType !== undefined && isJsonType(dataType)) {
+  if (dataType === undefined) return value
+  if (isJsonType(dataType)) {
     return JSON.stringify(value)
+  }
+  const mismatch = describeWriteTypeMismatch(dataType, value)
+  if (mismatch !== null) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      `Column "${column}" ${mismatch}`,
+      400,
+    )
   }
   return value
 }
