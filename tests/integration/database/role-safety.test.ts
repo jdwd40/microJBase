@@ -258,6 +258,33 @@ describe("runtime role safety", () => {
     }
   })
 
+  it("probes privileges on a mixed-case table name without case folding", async () => {
+    await withClient(adminDatabaseUrl, async (admin) => {
+      await admin.query(`
+        DROP TABLE IF EXISTS public."MixedCaseNotes";
+        CREATE TABLE public."MixedCaseNotes" (id uuid PRIMARY KEY);
+        GRANT USAGE ON SCHEMA public TO ${runtimeRoleId()};
+        GRANT SELECT, DELETE ON public."MixedCaseNotes" TO ${runtimeRoleId()};
+      `)
+    })
+    const client = await pool.connect()
+    try {
+      const [check] = await checkRuntimeTablePrivileges(client, [
+        { schema: "public", table: "MixedCaseNotes" },
+      ])
+      expect(check).toMatchObject({
+        hasSelect: true,
+        hasInsert: false,
+        hasDelete: true,
+      })
+    } finally {
+      client.release()
+      await withClient(adminDatabaseUrl, (admin) =>
+        admin.query(`DROP TABLE public."MixedCaseNotes"`),
+      )
+    }
+  })
+
   it("verifies applicable RLS policies for the runtime role on exposed tables", async () => {
     const tableName = `test_policy_${Date.now()}`
     await withClient(adminDatabaseUrl, async (admin) => {
