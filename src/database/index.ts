@@ -74,6 +74,7 @@ export {
   checkSchemaOperationLogWriteAccess,
   computeActorFingerprint,
   computeOperationChecksum,
+  configureActorFingerprintKey,
   createSchemaOperationLog,
   type BeginOperationInput,
   type ListOperationsInput,

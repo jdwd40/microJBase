@@ -165,12 +165,33 @@ export function computeOperationChecksum(
   )
 }
 
-// Process-local HMAC key for actor fingerprints: a server secret that is
-// never persisted to schema_operations (D-025). Stored fingerprints are
-// write-only history, so cross-restart stability is not required; keeping
-// the key out of the database means an attacker with the table alone cannot
-// recompute fingerprints for guessed actor labels.
+// HMAC key for actor fingerprints: a server secret that is never persisted
+// to schema_operations (D-025), so an attacker with the table alone cannot
+// recompute fingerprints for guessed actor labels. When the admin lane is
+// enabled the key is derived from the configured operator token digest
+// (domain-separated), so the same operator keeps the same fingerprint across
+// restarts and history can be correlated. Without a configured key (tests,
+// tooling) a random per-process key is used.
 let actorFingerprintSecret: Buffer | null = null
+
+const ACTOR_FINGERPRINT_KEY_LABEL = "microjbase|actor-fingerprint-key|v1"
+
+/**
+ * Derive the fingerprint key from server-only secret material (the operator
+ * token's SHA-256 digest). Call once at startup, before any operation runs.
+ */
+export function configureActorFingerprintKey(secretMaterial: Buffer): void {
+  if (secretMaterial.length < 32) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Actor fingerprint key material must be at least 32 bytes",
+      400,
+    )
+  }
+  actorFingerprintSecret = createHmac("sha256", secretMaterial)
+    .update(ACTOR_FINGERPRINT_KEY_LABEL, "utf8")
+    .digest()
+}
 
 function getActorFingerprintSecret(): Buffer {
   if (actorFingerprintSecret === null) {

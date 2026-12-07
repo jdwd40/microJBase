@@ -34,6 +34,7 @@ import {
   checkExposureRegistryWriteAccess,
   checkTableOwnershipAndRls,
   createAuthRepository,
+  configureActorFingerprintKey,
   createPool,
   createSessionPurger,
   createPostgresDataRepository,
@@ -264,6 +265,9 @@ export async function start(): Promise<StartedServer> {
           { variable: "MICROJBASE_ADMIN_TOKEN_SHA256" },
         )
       }
+      // Stable actor fingerprints across restarts (same operator token,
+      // same fingerprint); the digest itself never reaches the database.
+      configureActorFingerprintKey(tokenDigest)
       adminRoutes = {
         tokenDigest,
         pool: adminPool,
