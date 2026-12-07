@@ -186,7 +186,9 @@ export function createApplicationAccess(
             ],
           },
           ctx,
-        )
+        ).catch((err: unknown) => {
+          throw hideTableDetails(err)
+        })
         const service = createDataService(
           registry,
           createPostgresDataRepository({
@@ -203,4 +205,24 @@ export function createApplicationAccess(
       })
     },
   }
+}
+
+/**
+ * A misconfigured application table (no RLS, wrong primary key, missing
+ * grant...) is an operator problem. Its message and details name the
+ * physical schema and table, which app users must not see, so they get a
+ * generic 503. The original error stays attached as the cause, which the
+ * 5xx request log records for the operator.
+ */
+function hideTableDetails(err: unknown): unknown {
+  if (err instanceof AppError && err.status >= 500) {
+    return new AppError(
+      "DATABASE_UNAVAILABLE",
+      "Table is temporarily unavailable",
+      503,
+      undefined,
+      { cause: err },
+    )
+  }
+  return err
 }
