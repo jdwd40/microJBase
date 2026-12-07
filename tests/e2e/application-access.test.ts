@@ -184,3 +184,41 @@ it("binds a one-time login handoff to its callback, verifier, audience and live 
     401,
   )
 })
+
+it("consumes a matched handoff code even when its exchange is refused", async () => {
+  const user = await registerUser(ctx.api, "refused-handoff@example.test")
+  const grant = () =>
+    adminQuery(
+      "INSERT INTO microjbase.application_memberships VALUES ($1,$2,'member')",
+      [a, user.userId],
+    )
+  await grant()
+  const verifier = randomBytes(32).toString("base64url")
+  const challenge = createHash("sha256").update(verifier).digest("base64url")
+  const code = value(
+    await ctx.api.post(
+      `/v1/apps/${a}/authorize`,
+      { callback, challenge },
+      user.token,
+    ),
+    "code",
+  )
+  const redeem = () =>
+    ctx.api.post(`/v1/apps/${a}/redeem`, { callback, verifier }, code)
+
+  // The exchange is refused (membership lost) after the code matched.
+  await adminQuery(
+    "DELETE FROM microjbase.application_memberships WHERE app_id=$1 AND user_id=$2",
+    [a, user.userId],
+  )
+  expect((await redeem()).status).toBe(401)
+
+  // Restoring membership must not revive the one-time code.
+  await grant()
+  expect((await redeem()).status).toBe(401)
+  const left = await adminQuery(
+    "SELECT count(*)::int AS n FROM microjbase.application_codes c JOIN microjbase.sessions s ON s.id=c.session_id WHERE s.user_id=$1",
+    [user.userId],
+  )
+  expect(left.rows[0]).toEqual({ n: 0 })
+})
