@@ -83,24 +83,6 @@ describe("HTTP error handling", () => {
     },
   )
 
-  it("sanitises an unmapped Fastify content-type error", async () => {
-    const response = await app.inject({
-      method: "POST",
-      url: "/v1/auth/login",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      payload: "email=a@example.com&password=secretsecret",
-    })
-    expect(response.statusCode).toBe(500)
-    expect(response.json()).toMatchObject({
-      data: null,
-      error: {
-        code: "INTERNAL_ERROR",
-        message: "An unexpected error occurred",
-      },
-    })
-    expect(response.body).not.toContain("Unsupported Media")
-  })
-
   it("leaves the cache-control header unset on non-auth JSON parse failures", async () => {
     const response = await app.inject({
       method: "POST",
@@ -123,4 +105,25 @@ describe("HTTP error handling", () => {
       error: { code: "TABLE_NOT_FOUND" },
     })
   })
+
+  it.each(["application/xml", "application/x-www-form-urlencoded"])(
+    "answers a %s body with 415 in the standard envelope",
+    async (contentType) => {
+      const response = await app.inject({
+        method: "POST",
+        url: "/v1/auth/login",
+        headers: { "content-type": contentType },
+        payload: "email=a@example.com",
+      })
+      expect(response.statusCode).toBe(415)
+      expect(response.json()).toEqual({
+        data: null,
+        error: {
+          code: "VALIDATION_ERROR",
+          message: "Unsupported media type; use application/json",
+        },
+      })
+      expect(response.body).not.toContain("Unsupported Media")
+    },
+  )
 })

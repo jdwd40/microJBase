@@ -89,7 +89,10 @@
             Catch-all 404 uses <code>TABLE_NOT_FOUND</code> naming even for
             non-table routes.
           </li>
-          <li>Fastify’s default 415 mapping not customized.</li>
+          <li>
+            Unsupported request media types return 415 with the standard
+            envelope.
+          </li>
           <li>
             Runtime privilege-check placement could be factored into the
             database module.
