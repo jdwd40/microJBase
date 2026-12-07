@@ -362,9 +362,7 @@ const PG_FOREIGN_KEY_VIOLATION = "23503"
 const PG_UNIQUE_VIOLATION = "23505"
 const PG_CHECK_VIOLATION = "23514"
 const PG_EXCLUSION_VIOLATION = "23P01"
-const PG_INVALID_TEXT_REPRESENTATION = "22P02"
-const PG_NUMERIC_VALUE_OUT_OF_RANGE = "22003"
-const PG_INVALID_DATETIME_FORMAT = "22007"
+const PG_DATA_EXCEPTION_CLASS = "22"
 // RLS WITH CHECK / USING violations surface as insufficient privilege. The
 // public mapping must stay generic: no policy names, SQL, or PostgreSQL text.
 const PG_INSUFFICIENT_PRIVILEGE = "42501"
@@ -401,15 +399,22 @@ export function translateDataError(error: unknown): AppError {
     case PG_NOT_NULL_VIOLATION:
     case PG_INTEGRITY_CONSTRAINT_VIOLATION:
       return new AppError("CONFLICT", "A conflict occurred", 409)
-    case PG_INVALID_TEXT_REPRESENTATION:
-    case PG_NUMERIC_VALUE_OUT_OF_RANGE:
-    case PG_INVALID_DATETIME_FORMAT:
-      return new AppError("CONFLICT", "A conflict occurred", 409)
     case PG_INSUFFICIENT_PRIVILEGE:
       // RLS rejected the write (e.g. a foreign ownership claim). Same safe
       // public shape as every other conflict: nothing about policies or SQL.
       return new AppError("CONFLICT", "A conflict occurred", 409)
     default:
+      // SQLSTATE class 22 (data exception): the client sent a value the
+      // column cannot hold — bad UUID/date/number text, a value too long or
+      // out of range. That is a client input error, not a conflict or a
+      // server fault. The public message stays generic.
+      if (code.startsWith(PG_DATA_EXCEPTION_CLASS)) {
+        return new AppError(
+          "VALIDATION_ERROR",
+          "A value is not valid for its column",
+          400,
+        )
+      }
       return translatePoolError(error)
   }
 }
