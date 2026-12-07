@@ -107,6 +107,9 @@ export function createRuntimeRegistryRefresher(deps: {
   }
 }
 
+// Composition root (ARCHITECTURE §3): wiring only, no business rules. It is
+// covered end to end by the e2e suite (tests/e2e), which starts the compiled
+// server; it deliberately has no unit tests.
 export async function start(): Promise<StartedServer> {
   const config = parseConfig()
 
