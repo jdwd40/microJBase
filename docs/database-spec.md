@@ -86,6 +86,32 @@ CREATE POLICY todos_owner_all ON public.todos
 
 The exact runtime role name may be operator-selected; migrations/examples must not assume that roles can be created on every managed PostgreSQL provider.
 
+## The demo `public.todos` table
+
+Migration `0004_todos_table.sql` creates `public.todos` in every installation.
+It is a reference example of the required shape (UUID `id`, ownership column,
+ENABLE/FORCE RLS, owner policy) and the table the end-to-end suites and the
+deployment smoke test use. It is **not** exposed unless an operator maps it
+(`MICROJBASE_TABLES=todos=public.todos` at first startup, or an admin
+exposure) and grants the runtime role CRUD on it.
+
+Migrations are checksummed and forward-only, so 0004 is never edited or
+removed, even though many installations will not use the table. An operator
+who does not want it can drop it after migrating, provided it is not exposed:
+
+```sql
+-- As the migration/owner role. Check first that nothing exposes it:
+SELECT alias FROM microjbase.exposure_registry
+ WHERE schema_name = 'public' AND table_name = 'todos' AND exposed;
+-- No rows: safe to drop.
+DROP TABLE public.todos;
+```
+
+If it is exposed, unexpose it first (admin API or registry update), because
+the server verifies every exposed table at startup and refuses to start when
+one is missing. Re-running migrations does not recreate a dropped table:
+0004 is recorded as applied.
+
 ## Request identity transaction
 
 Every data repository method follows this sequence on one checked-out pool client:
