@@ -11,7 +11,7 @@
 // pre-route failures too by the server onSend hook), and every error goes
 // through the safe envelope — no SQL, stack traces, or internals ever leak.
 
-import type { FastifyInstance, FastifyPluginOptions } from "fastify"
+import type { FastifyInstance } from "fastify"
 
 import { translatePoolError } from "../database/index.js"
 import { AppError } from "../core/index.js"
@@ -32,10 +32,7 @@ const HISTORY_DEFAULT_LIMIT = 50
 export async function registerAdminRoutes(
   app: FastifyInstance,
   deps: AdminDependencies,
-  options: FastifyPluginOptions = {},
 ): Promise<void> {
-  void options
-
   // V02-16: the only schema-lane endpoint in the wave. Authenticated
   // capability/health probe over the bounded admin pool; proves the admin
   // lane is configured, reachable, and its pool is alive before any real

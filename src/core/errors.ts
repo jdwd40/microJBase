@@ -114,14 +114,6 @@ export function toPublicError(error: unknown): AppError {
   return new AppError("INTERNAL_ERROR", "An unexpected error occurred", 500)
 }
 
-export function isAppError(error: unknown): error is AppErrorContract {
-  if (error instanceof AppError) {
-    return true
-  }
-
-  return looksLikeAppError(error)
-}
-
 /** Log-safe summary of an error: never the raw object, never credentials. */
 export interface LoggedError {
   name: string

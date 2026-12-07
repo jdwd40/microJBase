@@ -4,7 +4,7 @@
 // process and database are healthy; 503 DATABASE_UNAVAILABLE when PostgreSQL
 // is unavailable. Exposes no host/name/version/credentials.
 
-import type { FastifyInstance, FastifyPluginOptions } from "fastify"
+import type { FastifyInstance } from "fastify"
 
 import { translatePoolError } from "../database/index.js"
 import type { Pool } from "../database/index.js"
@@ -18,10 +18,7 @@ interface HealthDependencies {
 export async function registerHealthRoute(
   app: FastifyInstance,
   deps: HealthDependencies,
-  options: FastifyPluginOptions = {},
 ): Promise<void> {
-  void options
-
   app.get("/health", async (_request, reply) => {
     try {
       await deps.pool.query("SELECT 1 AS health")

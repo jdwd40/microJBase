@@ -453,10 +453,6 @@ export function compileCreateTable(spec: CreateTableSpec): DdlPlan {
   })
 }
 
-export function describePlan(plan: DdlPlan): readonly string[] {
-  return plan.statements
-}
-
 // ---------------------------------------------------------------------------
 // V02-07..V02-09 typed builders. Every statement below carries exactly one
 // command and reaches PostgreSQL only through the extended query protocol in

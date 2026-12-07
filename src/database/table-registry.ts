@@ -147,6 +147,8 @@ export async function buildTableRegistry(
       )
     }
 
+    // The contract exposes a single deleteById operation; a table without a
+    // DELETE privilege would always fail at runtime, so fail closed at startup.
     if (!verified.hasDelete) {
       throw new AppError(
         "DATABASE_UNAVAILABLE",
@@ -195,17 +197,6 @@ export async function buildTableRegistry(
       throw new AppError(
         "DATABASE_UNAVAILABLE",
         `Table ${mapping.schema}.${mapping.table} has no insertable columns`,
-        503,
-        { alias: mapping.alias, schema: mapping.schema, table: mapping.table },
-      )
-    }
-
-    // The contract exposes a single deleteById operation; a table without a
-    // DELETE privilege would always fail at runtime, so fail closed at startup.
-    if (!verified.hasDelete) {
-      throw new AppError(
-        "DATABASE_UNAVAILABLE",
-        `Runtime role cannot delete from ${mapping.schema}.${mapping.table}`,
         503,
         { alias: mapping.alias, schema: mapping.schema, table: mapping.table },
       )
@@ -460,10 +451,6 @@ export function createSwappableTableRegistry(
       current = next
     },
   }
-}
-
-export function quoteTableIdentifier(schema: string, table: string): string {
-  return quoteQualifiedName(schema, table)
 }
 
 export { quoteIdentifier }

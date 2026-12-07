@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { AuthError } from "../../../src/auth/index.js"
-import {
-  AppError,
-  isAppError,
-  toPublicError,
-} from "../../../src/core/errors.js"
+import { AppError, toPublicError } from "../../../src/core/errors.js"
 
 describe("public application errors", () => {
   it("preserves a local AppError instance and its public fields", () => {
@@ -12,7 +8,6 @@ describe("public application errors", () => {
       field: "email",
     })
     expect(error.name).toBe("AppError")
-    expect(isAppError(error)).toBe(true)
     expect(toPublicError(error)).toBe(error)
     expect(error.toJSON()).toEqual({
       code: "VALIDATION_ERROR",
@@ -44,7 +39,6 @@ describe("public application errors", () => {
         ),
         { cause: new Error("private cause") },
       )
-      expect(isAppError(error)).toBe(true)
       expect(toPublicError(error).toJSON()).toEqual({
         code: "INVALID_CREDENTIALS",
         message: "Invalid email or password",
@@ -73,7 +67,6 @@ describe("public application errors", () => {
   ] as const)(
     "rejects %s and returns the generic public envelope",
     (_case, input) => {
-      expect(isAppError(input)).toBe(false)
       expect(toPublicError(input).toJSON()).toEqual({
         code: "INTERNAL_ERROR",
         status: 500,

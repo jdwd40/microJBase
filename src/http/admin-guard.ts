@@ -151,22 +151,6 @@ export function requireStringField(
   return value
 }
 
-export function optionalStringField(
-  body: Record<string, unknown>,
-  field: string,
-): string | undefined {
-  const value = body[field]
-  if (value === undefined) {
-    return undefined
-  }
-  if (typeof value !== "string" || value.length === 0) {
-    throw new AppError("VALIDATION_ERROR", "Request validation failed", 400, {
-      [field]: "Must be a non-empty string",
-    })
-  }
-  return value
-}
-
 export function requireBooleanField(
   body: Record<string, unknown>,
   field: string,

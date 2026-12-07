@@ -83,24 +83,3 @@ export function installShutdownHandlers(
     installed.clear()
   }
 }
-
-export async function gracefulClose(
-  closeables: readonly Closeable[],
-  timeoutMs: number = 10000,
-): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const timeout = setTimeout(() => {
-      reject(new Error(`Graceful close timed out after ${timeoutMs}ms`))
-    }, timeoutMs)
-
-    Promise.all(closeables.map((c) => c.close()))
-      .then(() => {
-        clearTimeout(timeout)
-        resolve()
-      })
-      .catch((error: unknown) => {
-        clearTimeout(timeout)
-        reject(error)
-      })
-  })
-}
