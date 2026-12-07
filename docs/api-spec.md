@@ -133,7 +133,7 @@ Returns `200` with one row, or `404 ROW_NOT_FOUND`. An RLS-hidden row also retur
 
 ### `POST /v1/data/:table`
 
-Body is one non-empty flat JSON object. Nested JSON values are permitted only where the target PostgreSQL column accepts them. `id` may be omitted for a database default; if supplied, it must be a UUID and insertable according to metadata policy.
+Body is one non-empty flat JSON object. Each value must match its column's type: strings for text, UUID, date and timestamp columns; booleans for `boolean`; numbers or numeric strings for numeric columns; any JSON value for `json`/`jsonb` columns; `null` anywhere. A mismatch is rejected with `400 VALIDATION_ERROR` instead of being coerced. `id` may be omitted for a database default; if supplied, it must be a UUID and insertable according to metadata policy.
 
 Returns `201` with the inserted row after RLS and database defaults.
 
@@ -149,7 +149,7 @@ Returns `204` when deleted. Returns `404 ROW_NOT_FOUND` when missing or hidden b
 
 | Status | Code | Meaning |
 |---:|---|---|
-| 400 | `VALIDATION_ERROR` | Malformed path/query/body or unknown/non-writable column |
+| 400 | `VALIDATION_ERROR` | Malformed path/query/body, unknown/non-writable column, or a value of the wrong type for its column |
 | 401 | `AUTH_REQUIRED` | Missing, malformed, unknown, expired, or revoked session |
 | 401 | `INVALID_CREDENTIALS` | Login failed |
 | 404 | `TABLE_NOT_FOUND` | Alias is not exposed |

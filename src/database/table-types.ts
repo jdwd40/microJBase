@@ -206,3 +206,61 @@ export function isJsonType(typeName: string): boolean {
   const normalized = normalizeType(typeName)
   return normalized === "json" || normalized === "jsonb"
 }
+
+type WriteKind = "string" | "number" | "boolean" | "json"
+
+const WRITE_KINDS = new Map<string, readonly WriteKind[]>([
+  ["uuid", ["string"]],
+  ["text", ["string"]],
+  ["varchar", ["string"]],
+  ["char", ["string"]],
+  ["character", ["string"]],
+  ["boolean", ["boolean"]],
+  ["bool", ["boolean"]],
+  ["smallint", ["number", "string"]],
+  ["integer", ["number", "string"]],
+  ["int", ["number", "string"]],
+  ["int4", ["number", "string"]],
+  ["real", ["number", "string"]],
+  ["float4", ["number", "string"]],
+  ["double precision", ["number", "string"]],
+  ["float8", ["number", "string"]],
+  ["bigint", ["number", "string"]],
+  ["int8", ["number", "string"]],
+  ["numeric", ["number", "string"]],
+  ["decimal", ["number", "string"]],
+  ["date", ["string"]],
+  ["timestamp", ["string"]],
+  ["timestamptz", ["string"]],
+  ["json", ["json"]],
+  ["jsonb", ["json"]],
+])
+
+const KIND_LABEL: Record<WriteKind, string> = {
+  string: "a string",
+  number: "a number",
+  boolean: "a boolean",
+  json: "JSON",
+}
+
+/**
+ * True when a non-null JSON request value can be bound to a column of this
+ * type without PostgreSQL coercing it into a different value. Without this
+ * check `pg` would store an array sent to a text column as an array literal.
+ * Unknown types are left to PostgreSQL.
+ */
+export function describeWriteTypeMismatch(
+  typeName: string,
+  value: unknown,
+): string | null {
+  const kinds = WRITE_KINDS.get(normalizeType(typeName))
+  if (kinds === undefined || kinds.includes("json")) return null
+  const actual = typeof value
+  if (
+    (actual === "string" || actual === "number" || actual === "boolean") &&
+    kinds.includes(actual)
+  ) {
+    return null
+  }
+  return `must be ${kinds.map((kind) => KIND_LABEL[kind]).join(" or ")}`
+}
