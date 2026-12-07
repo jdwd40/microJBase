@@ -93,6 +93,7 @@ const INTERNAL_SCHEMA_NAMES = new Set([
 ])
 
 const SIMPLE_IDENTIFIER = /^[a-z_][a-z0-9_]*$/i
+const MAX_IDENTIFIER_BYTES = 63
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -151,6 +152,16 @@ export function assertDdlIdentifier(name: string): void {
   if (!SIMPLE_IDENTIFIER.test(name)) {
     throw invalidIdentifier()
   }
+  // PostgreSQL silently truncates identifiers past NAMEDATALEN-1 (63 bytes),
+  // so the stored name would differ from the requested one. Accepted names
+  // are ASCII, so characters equal bytes.
+  if (name.length > MAX_IDENTIFIER_BYTES) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "SQL identifier must be at most 63 characters",
+      400,
+    )
+  }
 }
 
 function invalidInput(message: string): AppError {
@@ -158,9 +169,7 @@ function invalidInput(message: string): AppError {
 }
 
 function quoteIdentifier(name: string): string {
-  if (!SIMPLE_IDENTIFIER.test(name)) {
-    throw invalidIdentifier()
-  }
+  assertDdlIdentifier(name)
   return `"${name.replace(/"/g, '""')}"`
 }
 
