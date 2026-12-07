@@ -36,6 +36,7 @@ export {
 } from "./data-repository.js"
 export {
   buildTableRegistry,
+  readTableCatalogueFingerprint,
   buildTableRegistryFromEnv,
   quoteIdentifier,
   quoteTableIdentifier,

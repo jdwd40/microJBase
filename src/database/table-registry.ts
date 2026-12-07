@@ -579,3 +579,49 @@ export function quoteTableIdentifier(schema: string, table: string): string {
 }
 
 export { quoteIdentifier }
+
+/**
+ * One-query fingerprint of every catalogue row `buildTableRegistry` reads for
+ * a table: the table and schema rows (RLS flags, ACLs), its columns (types,
+ * nullability, column ACLs), defaults, indexes, constraints and policies,
+ * plus role memberships (policy applicability) and the current user. Any DDL,
+ * GRANT/REVOKE or policy change rewrites at least one of those rows and so
+ * changes its xmin, which changes the fingerprint. Returns null when the
+ * table does not exist. Callers may reuse a verified registry for as long as
+ * the fingerprint is unchanged.
+ */
+export async function readTableCatalogueFingerprint(
+  query: <R extends pg.QueryResultRow>(
+    text: string,
+    values?: unknown[],
+  ) => Promise<pg.QueryResult<R>>,
+  schema: string,
+  table: string,
+): Promise<string | null> {
+  const result = await query<{ fingerprint: string | null }>(
+    `WITH t AS (
+       SELECT c.oid, c.xmin AS cx, n.xmin AS nx
+       FROM pg_catalog.pg_class c
+       JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind = 'r'
+     )
+     SELECT pg_catalog.md5(pg_catalog.concat_ws('|',
+       t.oid::text, t.cx::text, t.nx::text, current_user,
+       (SELECT pg_catalog.string_agg(a.attnum::text || ':' || a.xmin::text, ',' ORDER BY a.attnum)
+          FROM pg_catalog.pg_attribute a WHERE a.attrelid = t.oid),
+       (SELECT pg_catalog.string_agg(d.oid::text || ':' || d.xmin::text, ',' ORDER BY d.oid)
+          FROM pg_catalog.pg_attrdef d WHERE d.adrelid = t.oid),
+       (SELECT pg_catalog.string_agg(i.indexrelid::text || ':' || i.xmin::text, ',' ORDER BY i.indexrelid)
+          FROM pg_catalog.pg_index i WHERE i.indrelid = t.oid),
+       (SELECT pg_catalog.string_agg(k.oid::text || ':' || k.xmin::text, ',' ORDER BY k.oid)
+          FROM pg_catalog.pg_constraint k WHERE k.conrelid = t.oid),
+       (SELECT pg_catalog.string_agg(p.oid::text || ':' || p.xmin::text, ',' ORDER BY p.oid)
+          FROM pg_catalog.pg_policy p WHERE p.polrelid = t.oid),
+       (SELECT pg_catalog.string_agg(m.oid::text || ':' || m.xmin::text, ',' ORDER BY m.oid)
+          FROM pg_catalog.pg_auth_members m)
+     )) AS fingerprint
+     FROM t`,
+    [schema, table],
+  )
+  return result.rows[0]?.fingerprint ?? null
+}
