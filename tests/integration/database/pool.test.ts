@@ -32,6 +32,25 @@ describe("database pool", () => {
     await pool.close()
   })
 
+  it("sets server-side statement and idle-in-transaction timeouts", async () => {
+    const timeouts = createPool({ databaseUrl, queryTimeoutMs: 1_500 })
+    try {
+      const result = await timeouts.query<{
+        statement: string
+        idle: string
+      }>(
+        "SELECT current_setting('statement_timeout') AS statement, current_setting('idle_in_transaction_session_timeout') AS idle",
+      )
+      expect(result.rows).toEqual([{ statement: "1500ms", idle: "1min" }])
+      await expect(timeouts.query("SELECT pg_sleep(3)")).rejects.toMatchObject({
+        code: "DATABASE_UNAVAILABLE",
+        status: 503,
+      })
+    } finally {
+      await timeouts.close()
+    }
+  })
+
   it("runs a simple query", async () => {
     const result = await pool.query<{ one: number }>("SELECT 1 AS one")
     expect(result.rows).toEqual([{ one: 1 }])
