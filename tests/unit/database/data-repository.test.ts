@@ -7,8 +7,17 @@
 
 import { describe, expect, it } from "vitest"
 
+import type { ExposedTable } from "../../../src/contracts/index.js"
 import { AppError } from "../../../src/core/index.js"
-import { translateDataError } from "../../../src/database/data-repository.js"
+import {
+  createPostgresDataRepository,
+  translateDataError,
+} from "../../../src/database/data-repository.js"
+import { attachPrivateMetadata } from "../../../src/database/table-types.js"
+import type {
+  TransactionContext,
+  TransactionRunner,
+} from "../../../src/database/transaction.js"
 
 function pgError(code: string, message: string): Error {
   return Object.assign(new Error(message), { code })
@@ -65,5 +74,74 @@ describe("translateDataError", () => {
     const translated = translateDataError(new Error("boom"))
     expect(translated.code).toBe("INTERNAL_ERROR")
     expect(translated.status).toBe(500)
+  })
+})
+
+describe("write parameters for json columns", () => {
+  const USER_ID = "11111111-1111-4111-8111-111111111111"
+  const ROW_ID = "22222222-2222-4222-8222-222222222222"
+
+  function setup() {
+    const columns = ["id", "title", "metadata"]
+    const table: ExposedTable = Object.freeze({
+      alias: "notes",
+      schema: "public",
+      table: "notes",
+      primaryKey: "id",
+      readableColumns: columns,
+      insertableColumns: columns,
+      updatableColumns: ["title", "metadata"],
+    })
+    attachPrivateMetadata(table, {
+      columnTypes: { id: "uuid", title: "text", metadata: "jsonb" },
+    })
+    const calls: { text: string; values: unknown[] | undefined }[] = []
+    const query = async (text: string, values?: unknown[]) => {
+      calls.push({ text, values })
+      return { rows: [{ id: ROW_ID, title: "t", metadata: null }], rowCount: 1 }
+    }
+    const runner: TransactionRunner = {
+      withTransaction: (block) =>
+        block({ query } as unknown as TransactionContext),
+    }
+    return {
+      table,
+      calls,
+      repository: createPostgresDataRepository({ runner }),
+      identity: { userId: USER_ID },
+    }
+  }
+
+  it("sends arrays, strings and objects to a jsonb column as JSON text", async () => {
+    const { repository, table, identity, calls } = setup()
+    for (const metadata of [["a", "b"], "hello", { tags: [1, 2] }, 5, true]) {
+      await repository.create({
+        identity,
+        table,
+        values: { title: "t", metadata },
+      })
+      expect(calls.at(-1)?.values).toEqual(["t", JSON.stringify(metadata)])
+    }
+  })
+
+  it("applies the same conversion on update", async () => {
+    const { repository, table, identity, calls } = setup()
+    await repository.updateById({
+      identity,
+      table,
+      id: ROW_ID,
+      values: { metadata: ["a", "b"] },
+    })
+    expect(calls.at(-1)?.values).toEqual(['["a","b"]', ROW_ID])
+  })
+
+  it("keeps null as SQL NULL and leaves non-json columns untouched", async () => {
+    const { repository, table, identity, calls } = setup()
+    await repository.create({
+      identity,
+      table,
+      values: { title: "plain", metadata: null },
+    })
+    expect(calls.at(-1)?.values).toEqual(["plain", null])
   })
 })

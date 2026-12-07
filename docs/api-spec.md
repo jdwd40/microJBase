@@ -8,7 +8,7 @@ Base path: `/v1`. JSON is UTF-8. All request bodies use `Content-Type: applicati
 - Default maximum body size is 1 MiB.
 - Data endpoints require `Authorization: Bearer <session-token>`.
 - UUID path values must be canonical UUID strings.
-- Dates are returned as ISO 8601 UTC strings.
+- `timestamptz` values are returned as ISO 8601 UTC strings. `date` and zone-less `timestamp` values are returned as stored, in ISO 8601 form without a zone (see [database-spec.md](database-spec.md)).
 - `Cache-Control: no-store` is returned on auth responses.
 - A request correlation ID is returned as `x-request-id`, but secrets never appear in logs.
 

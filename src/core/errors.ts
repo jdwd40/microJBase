@@ -21,8 +21,12 @@ export class AppError extends Error implements AppErrorContract {
     message: string,
     status: number,
     details?: Record<string, unknown>,
+    options?: { cause?: unknown },
   ) {
-    super(message)
+    // The cause is the original (possibly driver-level) failure. It is kept
+    // for server-side logging only: toJSON and the HTTP envelope never
+    // include it, so nothing internal reaches a client.
+    super(message, options?.cause === undefined ? undefined : options)
     this.name = "AppError"
     this.code = code
     this.status = status
@@ -116,4 +120,47 @@ export function isAppError(error: unknown): error is AppErrorContract {
   }
 
   return looksLikeAppError(error)
+}
+
+/** Log-safe summary of an error: never the raw object, never credentials. */
+export interface LoggedError {
+  name: string
+  message: string
+  code?: string
+  stack?: string
+  cause?: LoggedError
+}
+
+const URL_CREDENTIALS = /([a-z][a-z0-9+.-]*:\/\/[^\s:/@]*):[^\s@/]*@/gi
+const MAX_CAUSE_DEPTH = 3
+
+function scrubCredentials(text: string): string {
+  return text.replace(URL_CREDENTIALS, "$1:***@")
+}
+
+/**
+ * Summarise an unexpected error for server-side logs. Only the name,
+ * message, string code (SQLSTATE or Node error code), stack, and cause chain
+ * are kept; driver fields such as `detail` (which can carry row values) are
+ * deliberately dropped, and URL credentials are masked.
+ */
+export function describeErrorForLog(error: unknown, depth = 0): LoggedError {
+  if (!(error instanceof Error)) {
+    return { name: typeof error, message: scrubCredentials(String(error)) }
+  }
+  const summary: LoggedError = {
+    name: error.name,
+    message: scrubCredentials(error.message),
+  }
+  const code = (error as { code?: unknown }).code
+  if (typeof code === "string") {
+    summary.code = code
+  }
+  if (typeof error.stack === "string") {
+    summary.stack = scrubCredentials(error.stack)
+  }
+  if (error.cause !== undefined && depth < MAX_CAUSE_DEPTH) {
+    summary.cause = describeErrorForLog(error.cause, depth + 1)
+  }
+  return summary
 }

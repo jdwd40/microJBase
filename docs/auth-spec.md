@@ -82,7 +82,7 @@ Register and login use a small bounded in-memory fixed-window limiter keyed by t
 - entries expire without background timers that retain unbounded state;
 - return `429 RATE_LIMITED` and `Retry-After`.
 
-`TRUST_PROXY=false` by default. Operators behind a known reverse proxy must explicitly configure it. Distributed enforcement is out of scope.
+`TRUST_PROXY=false` by default. Operators behind a known reverse proxy must explicitly set `TRUST_PROXY=true`; otherwise every client shares the proxy's address and one bucket. When enabled, exactly one proxy hop is trusted: the client IP is the address that proxy appended to `X-Forwarded-For`, and client-supplied entries are ignored. Distributed enforcement is out of scope.
 
 Rate limiting reduces casual abuse; it is not a substitute for reverse-proxy/network controls.
 

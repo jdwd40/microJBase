@@ -1682,7 +1682,15 @@ export function translateDdlError(error: unknown): AppError {
     }
     return new AppError(mapped.code, mapped.message, mapped.status)
   }
-  return new AppError("INTERNAL_ERROR", "Schema operation failed", 500)
+  return new AppError(
+    "INTERNAL_ERROR",
+    "Schema operation failed",
+    500,
+    undefined,
+    {
+      cause: error,
+    },
+  )
 }
 
 // First statement of every admin transaction: pin the session to the safe

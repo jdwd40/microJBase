@@ -35,9 +35,10 @@ fixed-window limiter (30 attempts per endpoint per client IP per 60-second
 window) protects the whole tree. Over-limit responses are
 `429 RATE_LIMITED` with `Retry-After`. The per-client-IP key resolves the
 same way as every other client IP in the server: with `TRUST_PROXY`
-enabled the address comes from `X-Forwarded-For`, so it is spoofable by
-clients unless the proxy overwrites that header. The default `TRUST_PROXY`
-is `false`.
+enabled the address is the one the nearest proxy appended to
+`X-Forwarded-For` (exactly one trusted hop); earlier, client-supplied entries
+are ignored. The default `TRUST_PROXY` is `false`, which behind a reverse
+proxy puts every client in one shared bucket.
 
 ## Operator prerequisites
 

@@ -12,6 +12,7 @@ import Fastify, {
 } from "fastify"
 
 import type { AuthService } from "../contracts/index.js"
+import { describeErrorForLog } from "../core/index.js"
 import type { DataService } from "../data/index.js"
 import type { Pool } from "../database/index.js"
 
@@ -23,7 +24,11 @@ import { registerHealthRoute } from "./health.js"
 import { InMemoryRateLimiter } from "./rate-limiter.js"
 
 export interface ServerConfig {
-  /** If true, Fastify trusts the proxy for client IP. Default false. */
+  /**
+   * If true, exactly one reverse-proxy hop is trusted for the client IP: the
+   * address the nearest proxy appended to X-Forwarded-For. Anything further
+   * left in that header is client-supplied and ignored. Default false.
+   */
   trustProxy?: boolean
   /** Maximum request body size in bytes. Default 1 MiB. */
   maxBodyBytes?: number
@@ -71,6 +76,15 @@ function isNoStorePath(url: string): boolean {
   )
 }
 
+/**
+ * Trust decision for X-Forwarded-For: hop 0 is the directly connected peer
+ * (the reverse proxy). Trusting only that hop makes request.ip the address
+ * the proxy itself appended, never an earlier client-supplied entry.
+ */
+function trustNearestHopOnly(_address: string, hop: number): boolean {
+  return hop === 0
+}
+
 export async function buildServer(
   deps: ServerDependencies,
   config: ServerConfig = {},
@@ -79,7 +93,12 @@ export async function buildServer(
     logger: {
       level: config.logLevel ?? "info",
     },
-    trustProxy: config.trustProxy ?? false,
+    // One trusted hop, not `true`: Fastify's `true` trusts every hop and
+    // resolves request.ip to the LEFTMOST X-Forwarded-For entry, which a
+    // client controls whenever the proxy appends to the header (nginx's
+    // $proxy_add_x_forwarded_for). That would let a caller pick its own
+    // rate-limit bucket. One hop takes the entry the proxy itself added.
+    trustProxy: config.trustProxy === true ? trustNearestHopOnly : false,
     bodyLimit: config.maxBodyBytes ?? 1_048_576,
     requestIdHeader: false,
     genReqId: () => randomBytes(16).toString("hex"),
@@ -101,7 +120,7 @@ export async function buildServer(
     return payload
   })
 
-  app.setErrorHandler((error: FastifyError, _request, reply) => {
+  app.setErrorHandler((error: FastifyError, request, reply) => {
     // Fastify validation errors (malformed params/query/body) become
     // VALIDATION_ERROR in the microJBase envelope.
     if (error.validation) {
@@ -145,7 +164,12 @@ export async function buildServer(
 
     // Unmapped Fastify errors (e.g. 415 unsupported media type) must not
     // leak Fastify's status or message into the public envelope; unexpected
-    // failures are always 500 INTERNAL_ERROR.
+    // failures are always 500 INTERNAL_ERROR. The cause is logged here
+    // because the envelope deliberately hides it.
+    request.log.error(
+      { error: describeErrorForLog(error), code: "INTERNAL_ERROR" },
+      "Request failed",
+    )
     return reply.status(500).send({
       data: null,
       error: {

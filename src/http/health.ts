@@ -9,7 +9,7 @@ import type { FastifyInstance, FastifyPluginOptions } from "fastify"
 import { translatePoolError } from "../database/index.js"
 import type { Pool } from "../database/index.js"
 
-import { sendError, sendSuccess } from "./responses.js"
+import { sendAppError, sendSuccess } from "./responses.js"
 
 interface HealthDependencies {
   pool: Pool
@@ -33,13 +33,8 @@ export async function registerHealthRoute(
       // translatePoolError already distinguishes genuine database
       // unavailability (503 DATABASE_UNAVAILABLE) from unexpected
       // internal failures (500 INTERNAL_ERROR); honour its status.
-      const publicError = translatePoolError(error)
-      return sendError(
-        reply,
-        publicError.status,
-        publicError.code,
-        publicError.message,
-      )
+      // sendAppError also logs the underlying cause server-side.
+      return sendAppError(reply, translatePoolError(error))
     }
   })
 }
