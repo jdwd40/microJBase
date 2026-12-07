@@ -39,7 +39,7 @@ import type {
   SchemaSnapshotTable,
   TableRegistry,
 } from "../contracts/index.js"
-import { AppError } from "../core/index.js"
+import { AppError, RESERVED_SCHEMA_NAMES } from "../core/index.js"
 
 import { translatePoolError } from "./pool.js"
 import {
@@ -89,16 +89,11 @@ export interface MigrationHistoryRow {
 // the UTC-fixed pattern, always six fractional digits).
 const APPLIED_AT_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/
 
-const INTERNAL_SCHEMA_NAMES = new Set([
-  "microjbase",
-  "pg_catalog",
-  "information_schema",
-])
-
 export function classifySchemaObject(
   schemaName: string,
 ): SchemaObjectClassification {
-  if (INTERNAL_SCHEMA_NAMES.has(schemaName) || schemaName.startsWith("pg_")) {
+  // Exact catalogue names: a quoted "PG_Foo" schema is not internal.
+  if (RESERVED_SCHEMA_NAMES.has(schemaName) || schemaName.startsWith("pg_")) {
     return "internal"
   }
   return "operator"

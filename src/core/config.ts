@@ -7,6 +7,11 @@
 import { URL } from "node:url"
 
 import { AppError } from "./errors.js"
+import {
+  ALIAS_PATTERN,
+  IMPORT_IDENTIFIER_PATTERN,
+  isReservedSchema,
+} from "./identifiers.js"
 
 const VALID_LOG_LEVELS = [
   "fatal",
@@ -45,8 +50,6 @@ export const DEFAULTS = {
   trustProxy: false,
   maxBodyBytes: 1048576,
 } as const
-
-const ALIAS_PATTERN = /^[a-z][a-z0-9_]{0,62}$/
 
 export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const databaseUrl = requireNonEmptyString(env, "DATABASE_URL")
@@ -364,12 +367,6 @@ export function parseTableMappings(
   return mappings
 }
 
-const FORBIDDEN_SCHEMAS = new Set([
-  "microjbase",
-  "pg_catalog",
-  "information_schema",
-])
-
 function parseTableTarget(target: string): { schema: string; table: string } {
   const parts = target.split(".")
   if (parts.length !== 2 || parts[0]?.length === 0 || parts[1]?.length === 0) {
@@ -383,7 +380,21 @@ function parseTableTarget(target: string): { schema: string; table: string } {
   const schema = parts[0] as string
   const table = parts[1] as string
 
-  if (FORBIDDEN_SCHEMAS.has(schema.toLowerCase())) {
+  for (const [kind, name] of [
+    ["schema", schema],
+    ["table", table],
+  ] as const) {
+    if (!IMPORT_IDENTIFIER_PATTERN.test(name)) {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        `MICROJBASE_TABLES ${kind} "${name}" must match ${IMPORT_IDENTIFIER_PATTERN.source}`,
+        400,
+        { variable: "MICROJBASE_TABLES" },
+      )
+    }
+  }
+
+  if (isReservedSchema(schema)) {
     throw new AppError(
       "VALIDATION_ERROR",
       `MICROJBASE_TABLES schema "${schema}" cannot be exposed`,

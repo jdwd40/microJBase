@@ -43,7 +43,7 @@ import type {
   SchemaCatalogueReader,
   SchemaCatalogueTable,
 } from "../contracts/index.js"
-import { AppError } from "../core/index.js"
+import { ALIAS_PATTERN, AppError } from "../core/index.js"
 
 import {
   findExposureByAlias,
@@ -135,8 +135,6 @@ function validation(message: string): AppError {
 function conflict(message: string): AppError {
   return new AppError("CONFLICT", message, 409)
 }
-
-const ALIAS_PATTERN = /^[a-z][a-z0-9_]{0,62}$/
 
 type Query = <R extends pg.QueryResultRow>(
   text: string,
