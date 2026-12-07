@@ -471,13 +471,13 @@ describe("locked exposure guard (JDW-27 finding 1)", () => {
       expect(error).toBeInstanceOf(AppError)
       expect((error as AppError).code).toBe("CONFLICT")
       expect(await rlsEnabled("g1s_notes")).toBe(true)
-      // The failed command rolled back with its history row.
+      // The failed command rolled back; only its failure is recorded.
       await withClient(adminDatabaseUrl as string, async (admin) => {
-        const result = await admin.query<{ count: string }>(
-          `SELECT count(*)::text AS count FROM microjbase.schema_operations
+        const result = await admin.query<{ status: string }>(
+          `SELECT status FROM microjbase.schema_operations
             WHERE idempotency_key = 'jdw27-disable-g1s'`,
         )
-        expect(result.rows[0]?.count).toBe("0")
+        expect(result.rows).toEqual([{ status: "failed" }])
       })
     } finally {
       gate.release()

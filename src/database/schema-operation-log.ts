@@ -588,3 +588,15 @@ export async function checkSchemaOperationLogWriteAccess(
     }
   }
 }
+
+/**
+ * The record that the replay-first rule (D-027) applies to, or null.
+ * A failed operation changed nothing, so its retry is a new attempt: guards
+ * run again and the command is recompiled from the live catalogue, exactly as
+ * for an unused key. Only running and succeeded records short-circuit.
+ */
+export function replayableRecord(
+  record: SchemaOperationRecord | null,
+): SchemaOperationRecord | null {
+  return record !== null && record.status !== "failed" ? record : null
+}

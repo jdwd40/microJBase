@@ -70,6 +70,7 @@ import {
 import {
   createSchemaOperationLog,
   type SchemaOperationRecord,
+  replayableRecord,
 } from "./schema-operation-log.js"
 import { classifySchemaObject } from "./schema-snapshot.js"
 import { isSupportedType, normalizeType } from "./table-types.js"
@@ -756,7 +757,7 @@ export function createSchemaExposureService(
   }
 
   async function hasExistingRecord(idempotencyKey: string): Promise<boolean> {
-    return (await operationLog.get(idempotencyKey)) !== null
+    return replayableRecord(await operationLog.get(idempotencyKey)) !== null
   }
 
   async function readCatalogue(): Promise<SchemaCatalogue> {
@@ -822,7 +823,7 @@ export function createSchemaExposureService(
       const existing =
         input.dryRun === true
           ? null
-          : await operationLog.get(input.idempotencyKey)
+          : replayableRecord(await operationLog.get(input.idempotencyKey))
       let verification: ExposureVerification
       if (input.dryRun === true || existing === null) {
         const byTarget: ExposureRegistryRow | null = await findExposureByTarget(

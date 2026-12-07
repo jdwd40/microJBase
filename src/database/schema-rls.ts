@@ -56,7 +56,10 @@ import {
   type SchemaDdlExecutor,
 } from "./schema-ddl.js"
 import { mapCatalogueType } from "./schema-mutations.js"
-import { createSchemaOperationLog } from "./schema-operation-log.js"
+import {
+  createSchemaOperationLog,
+  replayableRecord,
+} from "./schema-operation-log.js"
 import { classifySchemaObject } from "./schema-snapshot.js"
 
 export interface RlsCommandBase {
@@ -171,7 +174,7 @@ export function createSchemaRlsService(
   })
 
   async function hasExistingRecord(idempotencyKey: string): Promise<boolean> {
-    return (await operationLog.get(idempotencyKey)) !== null
+    return replayableRecord(await operationLog.get(idempotencyKey)) !== null
   }
 
   // Guards run for every new key AND for every dry run: the executor's
@@ -321,7 +324,7 @@ export function createSchemaPolicyService(
   })
 
   async function hasExistingRecord(idempotencyKey: string): Promise<boolean> {
-    return (await operationLog.get(idempotencyKey)) !== null
+    return replayableRecord(await operationLog.get(idempotencyKey)) !== null
   }
 
   async function preflightApplies(input: RlsCommandBase): Promise<boolean> {

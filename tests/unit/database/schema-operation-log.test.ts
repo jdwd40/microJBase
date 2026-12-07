@@ -14,6 +14,7 @@ import {
   computeActorFingerprint,
   computeOperationChecksum,
   createSchemaOperationLog,
+  replayableRecord,
   type SchemaOperationLog,
 } from "../../../src/database/index.js"
 
@@ -396,5 +397,28 @@ describe("createSchemaOperationLog", () => {
         code: "INTERNAL_ERROR",
       })
     })
+  })
+})
+
+describe("replayableRecord", () => {
+  const base = {
+    id: 1,
+    idempotencyKey: "k",
+    commandType: "schema.table.create",
+    command: {},
+    checksum: "c",
+    actorFingerprint: "f",
+    errorCode: null,
+    result: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    finishedAt: null,
+  }
+  it("treats failed records like an unused key and keeps others", () => {
+    expect(replayableRecord(null)).toBeNull()
+    expect(replayableRecord({ ...base, status: "failed" } as never)).toBeNull()
+    for (const status of ["running", "succeeded"] as const) {
+      const record = { ...base, status } as never
+      expect(replayableRecord(record)).toBe(record)
+    }
   })
 })

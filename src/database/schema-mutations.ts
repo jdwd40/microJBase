@@ -91,6 +91,7 @@ import {
 import {
   createSchemaOperationLog,
   type SchemaOperationRecord,
+  replayableRecord,
 } from "./schema-operation-log.js"
 import { classifySchemaObject } from "./schema-snapshot.js"
 
@@ -350,7 +351,7 @@ export function createSchemaMutationService(
   async function hasExistingRecord(idempotencyKey: string): Promise<boolean> {
     // A malformed key is rejected here with the same stable error the
     // executor would raise; database errors propagate unchanged.
-    return (await operationLog.get(idempotencyKey)) !== null
+    return replayableRecord(await operationLog.get(idempotencyKey)) !== null
   }
 
   // Guards run for every new key AND for every dry run: the executor's
@@ -768,7 +769,9 @@ export function createSchemaMutationService(
       assertDdlIdentifier(input.table)
       assertDdlIdentifier(input.column)
       let type: DdlColumnType
-      const existing = await operationLog.get(input.idempotencyKey)
+      const existing = replayableRecord(
+        await operationLog.get(input.idempotencyKey),
+      )
       if (input.dryRun === true || existing === null) {
         // A dry run simulates the command against the live catalogue even
         // for a reused key (it never consults history); a retried key
@@ -915,7 +918,9 @@ export function createSchemaMutationService(
       assertDdlIdentifier(input.table)
       assertDdlIdentifier(input.column)
       let fromType: DdlColumnType
-      const existing = await operationLog.get(input.idempotencyKey)
+      const existing = replayableRecord(
+        await operationLog.get(input.idempotencyKey),
+      )
       if (input.dryRun === true || existing === null) {
         // A dry run simulates the command against the live catalogue even
         // for a reused key (it never consults history); a retried key
