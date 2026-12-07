@@ -57,6 +57,28 @@ describe("translateDataError", () => {
     })
   })
 
+  it.each([
+    ["22P02", 'invalid input syntax for type uuid: "x"'],
+    ["22003", "integer out of range"],
+    ["22007", 'invalid input syntax for type date: "soon"'],
+    ["22001", "value too long for type character varying(5)"],
+    ["22008", "date/time field value out of range"],
+  ])("maps data exception %s to a generic 400", (code, message) => {
+    const translated = translateDataError(pgError(code, message))
+    expect(translated).toMatchObject({
+      code: "VALIDATION_ERROR",
+      status: 400,
+      message: "A value is not valid for its column",
+    })
+    expect(translated.details).toBeUndefined()
+  })
+
+  it("keeps check and not-null violations at 409", () => {
+    for (const code of ["23514", "23502", "23503"]) {
+      expect(translateDataError(pgError(code, "violates")).status).toBe(409)
+    }
+  })
+
   it("passes AppError instances through unchanged", () => {
     const original = new AppError("ROW_NOT_FOUND", "Row not found", 404)
     expect(translateDataError(original)).toBe(original)

@@ -149,13 +149,13 @@ Returns `204` when deleted. Returns `404 ROW_NOT_FOUND` when missing or hidden b
 
 | Status | Code | Meaning |
 |---:|---|---|
-| 400 | `VALIDATION_ERROR` | Malformed path/query/body, unknown/non-writable column, or a value of the wrong type for its column |
+| 400 | `VALIDATION_ERROR` | Malformed path/query/body, unknown/non-writable column, a value of the wrong type for its column, or a value PostgreSQL cannot store in it (bad UUID/date/number text, too long, out of range) |
 | 401 | `AUTH_REQUIRED` | Missing, malformed, unknown, expired, or revoked session |
 | 401 | `INVALID_CREDENTIALS` | Login failed |
 | 404 | `TABLE_NOT_FOUND` | Alias is not exposed |
 | 404 | `ROW_NOT_FOUND` | Row is absent or hidden |
 | 409 | `EMAIL_ALREADY_REGISTERED` | Normalised email already exists |
-| 409 | `CONFLICT` | Constraint conflict safe to disclose generically |
+| 409 | `CONFLICT` | Constraint (unique, foreign key, check, not-null) or row-level security conflict, disclosed generically |
 | 413 | `VALIDATION_ERROR` | Body exceeds configured maximum |
 | 429 | `RATE_LIMITED` | Auth rate limit exceeded |
 | 500 | `INTERNAL_ERROR` | Unexpected failure |
