@@ -487,4 +487,26 @@ describe("parseConfig schema-admin lane (V02-04)", () => {
       parseConfig({ DATABASE_URL: "x", MICROJBASE_TABLES: tables }),
     ).toThrow(message)
   })
+
+  it.each([
+    [
+      "todos=public.Todos",
+      'MICROJBASE_TABLES table "Todos" must match ^[a-z_][a-z0-9_]{0,62}$',
+    ],
+    [
+      "todos=App.todos",
+      'MICROJBASE_TABLES schema "App" must match ^[a-z_][a-z0-9_]{0,62}$',
+    ],
+    [
+      "todos=pg_toast.todos",
+      'MICROJBASE_TABLES schema "pg_toast" cannot be exposed',
+    ],
+  ])(
+    "rejects %s before the lowercase-only SQL import would",
+    (tables, message) => {
+      expect(() =>
+        parseConfig({ DATABASE_URL: "x", MICROJBASE_TABLES: tables }),
+      ).toThrow(message)
+    },
+  )
 })

@@ -46,7 +46,7 @@
 // the compiled plan shape.
 
 import type { JsonValue, JsonPrimitive } from "../contracts/index.js"
-import { AppError, type ErrorCode } from "../core/index.js"
+import { AppError, isReservedSchema, type ErrorCode } from "../core/index.js"
 
 import { createHash } from "node:crypto"
 
@@ -85,12 +85,6 @@ export type DdlColumnType = keyof typeof TYPE_ALLOWLIST
 export function isDdlColumnType(value: unknown): value is DdlColumnType {
   return typeof value === "string" && Object.hasOwn(TYPE_ALLOWLIST, value)
 }
-
-const INTERNAL_SCHEMA_NAMES = new Set([
-  "microjbase",
-  "pg_catalog",
-  "information_schema",
-])
 
 const SIMPLE_IDENTIFIER = /^[a-z_][a-z0-9_]*$/i
 const MAX_IDENTIFIER_BYTES = 63
@@ -196,7 +190,7 @@ function quoteLiteral(value: string): string {
 // MICROJBASE is the same catalog the denylist names.
 function assertManageableSchema(schema: string): void {
   const normalized = schema.toLowerCase()
-  if (INTERNAL_SCHEMA_NAMES.has(normalized) || normalized.startsWith("pg_")) {
+  if (isReservedSchema(normalized)) {
     throw new AppError(
       "VALIDATION_ERROR",
       "Internal schemas cannot be modified",

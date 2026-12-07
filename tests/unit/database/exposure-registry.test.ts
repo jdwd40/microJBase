@@ -168,17 +168,26 @@ describe("buildImportPayload", () => {
     ).toThrow(/not a valid identifier/)
   })
 
-  it("rejects internal schemas case-insensitively", () => {
+  it("rejects internal and pg_* schemas", () => {
     for (const schema of [
       "microjbase",
-      "MICROJBASE",
       "pg_catalog",
       "information_schema",
+      "pg_toast",
     ]) {
       expect(() => buildImportPayload([mapping("t", schema, "todos")])).toThrow(
         /cannot be exposed/,
       )
     }
+  })
+
+  it("rejects mixed-case names like the lowercase-only SQL import", () => {
+    expect(() =>
+      buildImportPayload([mapping("t", "MICROJBASE", "todos")]),
+    ).toThrow(/is not a valid identifier/)
+    expect(() => buildImportPayload([mapping("t", "public", "Todos")])).toThrow(
+      /is not a valid identifier/,
+    )
   })
 
   it("rejects duplicate aliases and duplicate targets", () => {

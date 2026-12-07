@@ -28,7 +28,12 @@
 
 import type pg from "pg"
 
-import { AppError } from "../core/index.js"
+import {
+  ALIAS_PATTERN,
+  AppError,
+  IMPORT_IDENTIFIER_PATTERN,
+  isReservedSchema,
+} from "../core/index.js"
 
 import { translatePoolError } from "./pool.js"
 import type { ExposedTableMapping } from "./table-registry.js"
@@ -210,14 +215,6 @@ export async function findExposureByAlias(
   return Object.freeze({ ...mapEntryRow(row), exposed: row.exposed })
 }
 
-const ALIAS_PATTERN = /^[a-z][a-z0-9_]{0,62}$/
-const IDENTIFIER_PATTERN = /^[a-z_][a-z0-9_]*$/i
-const FORBIDDEN_SCHEMAS = new Set([
-  "microjbase",
-  "pg_catalog",
-  "information_schema",
-])
-
 // Mirrors the validation inside microjbase.import_exposure_registry so a bad
 // MICROJBASE_TABLES value fails at startup with the same stable VALIDATION_ERROR
 // shape the v0.1 parser produced, before the audited function is ever called.
@@ -230,7 +227,7 @@ function validateMapping(mapping: ExposedTableMapping): void {
       { variable: "MICROJBASE_TABLES" },
     )
   }
-  if (!IDENTIFIER_PATTERN.test(mapping.schema)) {
+  if (!IMPORT_IDENTIFIER_PATTERN.test(mapping.schema)) {
     throw new AppError(
       "VALIDATION_ERROR",
       `MICROJBASE_TABLES schema "${mapping.schema}" is not a valid identifier`,
@@ -238,7 +235,7 @@ function validateMapping(mapping: ExposedTableMapping): void {
       { variable: "MICROJBASE_TABLES" },
     )
   }
-  if (!IDENTIFIER_PATTERN.test(mapping.table)) {
+  if (!IMPORT_IDENTIFIER_PATTERN.test(mapping.table)) {
     throw new AppError(
       "VALIDATION_ERROR",
       `MICROJBASE_TABLES table "${mapping.table}" is not a valid identifier`,
@@ -246,7 +243,7 @@ function validateMapping(mapping: ExposedTableMapping): void {
       { variable: "MICROJBASE_TABLES" },
     )
   }
-  if (FORBIDDEN_SCHEMAS.has(mapping.schema.toLowerCase())) {
+  if (isReservedSchema(mapping.schema)) {
     throw new AppError(
       "VALIDATION_ERROR",
       `MICROJBASE_TABLES schema "${mapping.schema}" cannot be exposed`,
