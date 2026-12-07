@@ -15,7 +15,6 @@ describe("parseConfig", () => {
     })
 
     expect(config.databaseUrl).toBe("postgres://user:pass@127.0.0.1:5432/db")
-    expect(config.migrationDatabaseUrl).toBeNull()
     expect(config.host).toBe(DEFAULTS.host)
     expect(config.port).toBe(DEFAULTS.port)
     expect(config.logLevel).toBe(DEFAULTS.logLevel)
@@ -41,9 +40,8 @@ describe("parseConfig", () => {
     expect(config.databaseUrl).toBe(
       "postgres://runtime:secret@127.0.0.1:5432/db",
     )
-    expect(config.migrationDatabaseUrl).toBe(
-      "postgres://admin:admin@127.0.0.1:5432/db",
-    )
+    // The migration URL belongs to `npm run migrate`, never the API.
+    expect(config).not.toHaveProperty("migrationDatabaseUrl")
     expect(config.host).toBe("0.0.0.0")
     expect(config.port).toBe(8080)
     expect(config.logLevel).toBe("debug")
@@ -319,9 +317,7 @@ describe("safeConfigForLogging", () => {
     })
     const safe = safeConfigForLogging(config)
     expect(safe.databaseUrl).toBe("postgres://runtime:***@127.0.0.1:5432/db")
-    expect(safe.migrationDatabaseUrl).toBe(
-      "postgres://admin:***@127.0.0.1:5432/db",
-    )
+    expect(JSON.stringify(safe)).not.toContain("admin:admin")
   })
 })
 
@@ -453,7 +449,9 @@ describe("parseConfig schema-admin lane (V02-04)", () => {
       MICROJBASE_ADMIN_TOKEN_SHA256:
         "aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899",
     })
-    expect(config.schemaDatabaseUrl).toBe(config.migrationDatabaseUrl)
+    expect(config.schemaDatabaseUrl).toBe(
+      "postgres://admin:secret@127.0.0.1:5432/db",
+    )
   })
 
   it("safeConfigForLogging redacts the schema URL and never logs the digest", () => {

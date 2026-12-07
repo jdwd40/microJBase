@@ -12,7 +12,6 @@ export {
 } from "./pool.js"
 export {
   createTransactionRunner,
-  translateTransactionError,
   type TransactionContext,
   type TransactionOptions,
   type TransactionRunner,
@@ -38,7 +37,6 @@ export {
   buildTableRegistry,
   readTableCatalogueFingerprint,
   quoteIdentifier,
-  quoteTableIdentifier,
   type ExposedTableMapping,
   type TableRegistryConfig,
   type RegistryBuildDependencies,
@@ -102,7 +100,6 @@ export {
   compileSetColumnDefault,
   compileSetNotNull,
   createSchemaDdlExecutor,
-  describePlan,
   translateDdlError,
   type AddColumnSpec,
   type ChangeColumnTypeSpec,

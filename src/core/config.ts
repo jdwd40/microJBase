@@ -20,7 +20,6 @@ export type LogLevel = (typeof VALID_LOG_LEVELS)[number]
 
 export interface AppConfig {
   databaseUrl: string
-  migrationDatabaseUrl: string | null
   schemaDatabaseUrl: string | null
   adminTokenSha256: string | null
   host: string
@@ -51,10 +50,6 @@ const ALIAS_PATTERN = /^[a-z][a-z0-9_]{0,62}$/
 
 export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const databaseUrl = requireNonEmptyString(env, "DATABASE_URL")
-  const migrationDatabaseUrl = optionalNonEmptyString(
-    env,
-    "MIGRATION_DATABASE_URL",
-  )
   const schemaDatabaseUrl = optionalNonEmptyString(env, "SCHEMA_DATABASE_URL")
   const adminTokenSha256 = parseAdminTokenDigest(
     optionalNonEmptyString(env, "MICROJBASE_ADMIN_TOKEN_SHA256"),
@@ -79,7 +74,6 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 
   return {
     databaseUrl,
-    migrationDatabaseUrl,
     schemaDatabaseUrl,
     adminTokenSha256,
     host,
@@ -92,19 +86,12 @@ export function parseConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
 }
 
-function requireNonEmptyString(
-  env: NodeJS.ProcessEnv,
-  key: string,
-  options: { redact?: boolean } = {},
-): string {
+function requireNonEmptyString(env: NodeJS.ProcessEnv, key: string): string {
   const raw = env[key]
   if (raw === undefined || raw.trim().length === 0) {
-    throw new AppError(
-      "VALIDATION_ERROR",
-      `${key} is required`,
-      400,
-      options.redact ? undefined : { variable: key },
-    )
+    throw new AppError("VALIDATION_ERROR", `${key} is required`, 400, {
+      variable: key,
+    })
   }
   return raw
 }
@@ -499,9 +486,6 @@ export function safeConfigForLogging(
   return {
     ...config,
     databaseUrl: redactUrlPassword(config.databaseUrl),
-    migrationDatabaseUrl: config.migrationDatabaseUrl
-      ? redactUrlPassword(config.migrationDatabaseUrl)
-      : null,
     schemaDatabaseUrl: config.schemaDatabaseUrl
       ? redactUrlPassword(config.schemaDatabaseUrl)
       : null,

@@ -19,7 +19,6 @@ import {
   compileRevokeRuntimePrivileges,
   compileVerifyRuntimePrivilegesRevoked,
   deterministicObjectName,
-  describePlan,
   type DdlPlan,
 } from "../../../src/database/index.js"
 
@@ -181,7 +180,7 @@ describe("compileAddForeignKey", () => {
       onUpdate: "no_action",
       onDelete: "set_null",
     })
-    const statements = describePlan(plan)
+    const statements = plan.statements
     // set_null is guarded on both ends of the key, so the action statement
     // is the last one.
     expect(statements).toHaveLength(3)

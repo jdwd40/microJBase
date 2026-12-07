@@ -4,12 +4,7 @@
 // docs/api-spec.md. All routes parse the bearer token, authenticate via
 // AuthService, build an identity, and call the existing DataService.
 
-import type {
-  FastifyInstance,
-  FastifyPluginOptions,
-  FastifyReply,
-  FastifyRequest,
-} from "fastify"
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 
 import type { AuthService } from "../contracts/index.js"
 import type { DataService } from "../data/index.js"
@@ -35,9 +30,7 @@ interface DataRouteDependencies {
 export async function registerDataRoutes(
   app: FastifyInstance,
   deps: DataRouteDependencies,
-  options: FastifyPluginOptions = {},
 ): Promise<void> {
-  void options
   const access = deps.applicationAccess
   const path = access ? "/v1/apps/:app/data/:table" : "/v1/data/:table"
   async function run<T>(

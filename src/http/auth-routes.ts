@@ -3,7 +3,7 @@
 // Implements /v1/auth/register, /v1/auth/login, /v1/auth/logout, and
 // /v1/auth/me as specified in docs/api-spec.md.
 
-import type { FastifyInstance, FastifyPluginOptions } from "fastify"
+import type { FastifyInstance } from "fastify"
 
 import { AppError } from "../core/index.js"
 import type { AuthService } from "../contracts/index.js"
@@ -27,10 +27,7 @@ interface AuthRouteDependencies {
 export async function registerAuthRoutes(
   app: FastifyInstance,
   deps: AuthRouteDependencies,
-  options: FastifyPluginOptions = {},
 ): Promise<void> {
-  void options
-
   app.post("/v1/auth/register", async (request, reply) => {
     // Cache-Control: no-store must be present on every auth response,
     // including validation and rate-limit errors.

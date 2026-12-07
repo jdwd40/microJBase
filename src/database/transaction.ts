@@ -8,7 +8,6 @@
 
 import type pg from "pg"
 
-import { AppError } from "../core/index.js"
 import type { UserId } from "../contracts/index.js"
 import { translatePoolError } from "./pool.js"
 
@@ -86,8 +85,4 @@ export function createTransactionRunner(
   connect: () => Promise<pg.PoolClient>,
 ): TransactionRunner {
   return new PooledTransactionRunner(connect)
-}
-
-export function translateTransactionError(error: unknown): AppError {
-  return translatePoolError(error)
 }

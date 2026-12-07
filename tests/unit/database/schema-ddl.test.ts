@@ -21,7 +21,6 @@ import {
   computeOperationChecksum,
   createSchemaDdlExecutor,
   createSchemaOperationLog,
-  describePlan,
   translateDdlError,
 } from "../../../src/database/index.js"
 import type {
@@ -480,11 +479,6 @@ describe("compileCreateTable", () => {
         ],
       }),
     ).toThrow("random_uuid defaults are only allowed")
-  })
-
-  it("describePlan exposes the compiled statements for dry-run display", () => {
-    const plan = compileCreateTable(BASE_SPEC)
-    expect(describePlan(plan)).toEqual(plan.statements)
   })
 })
 

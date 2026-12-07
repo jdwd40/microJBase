@@ -14,11 +14,7 @@
 // Handlers never construct SQL and never see raw PostgreSQL errors: the
 // audited compiler/executor maps every failure to a safe envelope (D-026).
 
-import type {
-  FastifyInstance,
-  FastifyPluginOptions,
-  FastifyReply,
-} from "fastify"
+import type { FastifyInstance, FastifyReply } from "fastify"
 
 import type { ExecuteOutcome } from "../database/index.js"
 import { AppError } from "../core/index.js"
@@ -45,10 +41,7 @@ import { sendAppError, sendSuccess } from "./responses.js"
 export async function registerAdminMutationRoutes(
   app: FastifyInstance,
   deps: AdminDependencies,
-  options: FastifyPluginOptions = {},
 ): Promise<void> {
-  void options
-
   registerTableMutations(app, deps)
   registerColumnMutations(app, deps)
   registerConstraintMutations(app, deps)

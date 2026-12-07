@@ -5,7 +5,7 @@
 
 import type { FastifyReply } from "fastify"
 
-import { AppError, describeErrorForLog, toPublicError } from "../core/index.js"
+import { describeErrorForLog, toPublicError } from "../core/index.js"
 import type { AuthenticatedUser, User } from "../contracts/index.js"
 
 export interface SuccessEnvelope<T> {
@@ -148,15 +148,4 @@ export function mapUser(user: User | AuthenticatedUser): {
     mapped.created_at = user.createdAt.toISOString()
   }
   return mapped
-}
-
-export function mapDataRow(
-  row: Record<string, unknown>,
-): Record<string, unknown> {
-  // Data rows are already JSON-ready at the repository boundary.
-  return row
-}
-
-export function isAppErrorWithStatus(error: unknown, status: number): boolean {
-  return error instanceof AppError && error.status === status
 }
