@@ -51,6 +51,39 @@ describe("database pool", () => {
     }
   })
 
+  it("lets PostgreSQL cancel an overlong query before the client gives up (#93)", async () => {
+    // The client waits a grace period past statement_timeout, so the
+    // failure is always the server-side cancel (SQLSTATE 57014), which
+    // leaves the connection reusable, never pg's client "Query read timeout".
+    const timeouts = createPool({
+      databaseUrl,
+      queryTimeoutMs: 300,
+      maxConnections: 1,
+    })
+    try {
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const error = await timeouts
+          .query("SELECT pg_sleep(2)")
+          .catch((err: unknown) => err)
+        expect(error).toMatchObject({
+          code: "DATABASE_UNAVAILABLE",
+          status: 503,
+          message: "Database operation timed out",
+        })
+        const cause = (
+          error as { cause?: { code?: unknown; message?: unknown } }
+        ).cause
+        expect(cause?.code).toBe("57014")
+        expect(String(cause?.message)).not.toMatch(/query read timeout/i)
+      }
+      // The single pooled connection survived every cancel.
+      const after = await timeouts.query<{ one: number }>("SELECT 1 AS one")
+      expect(after.rows).toEqual([{ one: 1 }])
+    } finally {
+      await timeouts.close()
+    }
+  })
+
   it("runs a simple query", async () => {
     const result = await pool.query<{ one: number }>("SELECT 1 AS one")
     expect(result.rows).toEqual([{ one: 1 }])
