@@ -144,7 +144,7 @@ PORT                         default 3000
 LOG_LEVEL                    default info
 SESSION_TTL_SECONDS          default 604800 (7 days)
 MICROJBASE_TABLES            seeds the durable exposure registry once (v0.2); alias mappings
-TRUST_PROXY                   default false
+TRUST_PROXY                   default false; true trusts exactly one reverse-proxy hop
 MAX_BODY_BYTES               default 1048576 (1 MiB)
 ```
 

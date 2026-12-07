@@ -127,8 +127,12 @@ v0.1 exposes only columns that can be converted predictably to JSON:
 | `boolean` | boolean |
 | `smallint`, `integer`, `real`, `double precision` | number |
 | `bigint`, `numeric`, `decimal` | string, preserving precision |
-| `date`, `timestamp`, `timestamptz` | ISO 8601 string |
+| `timestamptz` | ISO 8601 UTC string (`2026-07-01T12:00:00.000Z`) |
+| `date` | ISO 8601 calendar date (`2026-07-01`) |
+| `timestamp` (without time zone) | ISO 8601 string with no zone (`2026-07-01T12:00:00`) |
 | `json`, `jsonb` | corresponding JSON value |
+
+`date` and `timestamp` carry no time zone, so they are returned exactly as stored and never shifted by the server's zone. On writes, any JSON value (object, array, string, number, boolean) sent for a `json`/`jsonb` column is stored as that JSON value; JSON `null` is stored as SQL `NULL`.
 
 Unsupported types—including `bytea`, arrays, ranges, geometric types, composites, and custom types—are excluded from the registry's readable/insertable/updatable lists. If that makes a configured table unusable, startup fails with a precise operator-facing error. Database adapters return JSON-ready values; `Date`, `Buffer`, `bigint`, `NaN`, and infinity must never cross the data repository contract.
 

@@ -5,7 +5,7 @@
 
 import type { FastifyReply } from "fastify"
 
-import { AppError, toPublicError } from "../core/index.js"
+import { AppError, describeErrorForLog, toPublicError } from "../core/index.js"
 import type { AuthenticatedUser, User } from "../contracts/index.js"
 
 export interface SuccessEnvelope<T> {
@@ -79,6 +79,16 @@ export function sendAppError(
   error: unknown,
 ): FastifyReply {
   const publicError = toPublicError(error)
+  // The client only ever sees the safe envelope, so a server-side failure
+  // must be recorded here or its cause is lost. Only a log-safe summary is
+  // written (name, message, code, stack, cause chain) with URL credentials
+  // masked; request bodies and headers are never logged.
+  if (publicError.status >= 500) {
+    reply.log.error(
+      { error: describeErrorForLog(error), code: publicError.code },
+      "Request failed",
+    )
+  }
   return sendError(
     reply,
     publicError.status,

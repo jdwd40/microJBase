@@ -22,7 +22,7 @@ import {
   rejectUnlessAdminOperator,
 } from "./admin-guard.js"
 import { registerAdminMutationRoutes } from "./admin-mutation-routes.js"
-import { sendAppError, sendError, sendList, sendSuccess } from "./responses.js"
+import { sendAppError, sendList, sendSuccess } from "./responses.js"
 
 export type { AdminDependencies } from "./admin-guard.js"
 
@@ -55,13 +55,8 @@ export async function registerAdminRoutes(
       await deps.pool.query("SELECT 1 AS health")
       return sendSuccess(reply, 200, { status: "ok", database: "ok" })
     } catch (error: unknown) {
-      const publicError = translatePoolError(error)
-      return sendError(
-        reply,
-        publicError.status,
-        publicError.code,
-        publicError.message,
-      )
+      // sendAppError also logs the underlying cause server-side.
+      return sendAppError(reply, translatePoolError(error))
     }
   })
 

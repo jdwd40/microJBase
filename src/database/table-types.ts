@@ -64,6 +64,30 @@ function asIsoString(value: unknown): string {
   return String(value)
 }
 
+const PG_TIMESTAMP_TEXT = /^(\d{4,}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}(?:\.\d+)?)$/
+
+/**
+ * `date` and `timestamp without time zone` have no zone. The runtime pool
+ * returns them as PostgreSQL text, so they are rendered as zone-less ISO 8601
+ * (`2026-07-01`, `2026-07-01T12:00:00`) instead of being pushed through a
+ * JavaScript Date, which would shift them by the server's UTC offset. A Date
+ * can still arrive from a connection without those parsers; its UTC fields
+ * are used so the result does not depend on the process zone either.
+ */
+function asDateOnly(value: unknown): string {
+  if (value instanceof Date) return value.toISOString().slice(0, 10)
+  return asString(value)
+}
+
+function asLocalTimestamp(value: unknown): string {
+  if (value instanceof Date) return value.toISOString().slice(0, -1)
+  if (typeof value === "string") {
+    const match = PG_TIMESTAMP_TEXT.exec(value)
+    return match === null ? value : `${match[1]}T${match[2]}`
+  }
+  return asString(value)
+}
+
 function asJson(value: unknown): JsonValue {
   if (value === null) return null
   if (
@@ -118,9 +142,9 @@ export const SUPPORTED_TYPES = new Map<string, TypeConverter>([
   ["int8", asString],
   ["numeric", asString],
   ["decimal", asString],
-  ["date", asIsoString],
-  ["timestamp without time zone", asIsoString],
-  ["timestamp", asIsoString],
+  ["date", asDateOnly],
+  ["timestamp without time zone", asLocalTimestamp],
+  ["timestamp", asLocalTimestamp],
   ["timestamp with time zone", asIsoString],
   ["timestamptz", asIsoString],
   ["json", asJson],
@@ -175,4 +199,10 @@ export function normalizeType(typeName: string): string {
 
 export function isSupportedType(typeName: string): boolean {
   return SUPPORTED_TYPES.has(normalizeType(typeName))
+}
+
+/** True for column types whose write values must be sent as JSON text. */
+export function isJsonType(typeName: string): boolean {
+  const normalized = normalizeType(typeName)
+  return normalized === "json" || normalized === "jsonb"
 }

@@ -114,4 +114,37 @@ describe("trust proxy behaviour for rate limiting", () => {
     expect(otherClient.statusCode).toBe(401)
     expect(otherClient.json().error.code).toBe("INVALID_CREDENTIALS")
   })
+
+  it("ignores client-supplied entries left of the proxy's own when trustProxy is true", async () => {
+    app = await buildServer(
+      { authService: stubAuthService, dataService: stubDataService },
+      { disableRequestLogging: true, trustProxy: true },
+    )
+
+    // nginx appends the real peer address ($proxy_add_x_forwarded_for), so a
+    // client that sends its own header produces "<spoofed>, <real>". Exhaust
+    // the limiter for the real client 10.0.0.1 while rotating the spoof.
+    for (let i = 0; i < 10; i += 1) {
+      await hammerLogin(app, `203.0.113.${i}, 10.0.0.1`, 1)
+    }
+
+    // A fresh spoofed prefix must NOT buy a fresh bucket.
+    const spoofed = await app.inject({
+      method: "POST",
+      url: "/v1/auth/login",
+      headers: { [XFF_HEADER]: "198.51.100.77, 10.0.0.1" },
+      payload: LOGIN_BODY,
+    })
+    expect(spoofed.statusCode).toBe(429)
+    expect(spoofed.json().error.code).toBe("RATE_LIMITED")
+
+    // A different real client behind the same proxy is unaffected.
+    const otherClient = await app.inject({
+      method: "POST",
+      url: "/v1/auth/login",
+      headers: { [XFF_HEADER]: "203.0.113.1, 10.0.0.2" },
+      payload: LOGIN_BODY,
+    })
+    expect(otherClient.statusCode).toBe(401)
+  })
 })

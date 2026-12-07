@@ -17,6 +17,7 @@ import { createAuthService, decodeAdminTokenDigest } from "./auth/index.js"
 import type { TableRegistry } from "./contracts/index.js"
 import {
   AppError,
+  describeErrorForLog,
   installShutdownHandlers,
   parseConfig,
   safeConfigForLogging,
@@ -459,11 +460,17 @@ if (invokedDirectly) {
       error instanceof AppError
         ? error
         : new AppError("INTERNAL_ERROR", "An unexpected error occurred", 500)
+    // An operator must be able to see why startup failed (a port already in
+    // use, a missing grant, a driver error). The summary is log-safe: URL
+    // credentials are masked and driver detail fields are dropped. An
+    // AppError with no cause adds nothing beyond its own message.
+    const unexpected = !(error instanceof AppError) || error.cause !== undefined
     console.error(
       JSON.stringify({
         level: "error",
         code: appError.code,
         message: appError.message,
+        ...(unexpected ? { error: describeErrorForLog(error) } : {}),
       }),
     )
     process.exitCode = 1

@@ -76,7 +76,7 @@ PORT=3000
 LOG_LEVEL=info
 SESSION_TTL_SECONDS=604800
 MICROJBASE_TABLES=todos=public.todos
-TRUST_PROXY=false
+TRUST_PROXY=true
 MAX_BODY_BYTES=1048576
 ```
 
@@ -199,8 +199,11 @@ systemctl status microjbase
 ### 2.6 Reverse proxy (nginx)
 
 The application defaults to `HOST=127.0.0.1` and `TRUST_PROXY=false`. Keep
-both: nginx talks to the app over loopback TCP, so the app never needs to
-trust forwarded headers.
+`HOST=127.0.0.1` so only nginx can reach the app, and set `TRUST_PROXY=true`
+as in the environment file above. Rate limits are keyed by client IP: with
+`TRUST_PROXY=false` behind a proxy every request appears to come from the
+proxy's address, so all clients share one bucket and ten login attempts a
+minute from anyone lock out everyone.
 
 `/etc/nginx/sites-available/microjbase`:
 
@@ -234,9 +237,15 @@ server {
 
 Notes:
 
-- Set `TRUST_PROXY=true` **only** if you move the proxy off-loopback and need
-  per-client-IP rate limiting behind exactly one trusted proxy hop. Leaving it
-  `false` is the safe default; forwarded headers are then ignored.
+- `TRUST_PROXY=true` trusts exactly one proxy hop: the client IP is the
+  address nginx itself appended to `X-Forwarded-For`. Entries a client put in
+  that header are ignored, so a caller cannot choose its own rate-limit
+  bucket. Keep the `proxy_set_header X-Forwarded-For` line above.
+- Use `TRUST_PROXY=true` **only** when every request reaches the app through
+  that one proxy. If the app port is reachable directly, leave it `false`:
+  with no proxy in front, the header is entirely client-controlled.
+- Two proxy layers (for example a CDN in front of nginx) are not supported
+  by this setting: the app would see the CDN's address as the client.
 - TLS terminates at nginx; traffic nginx→app is plain HTTP on loopback.
 - Acquire certificates with certbot or your CA; that is standard nginx
   operation and not microJBase-specific.

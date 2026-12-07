@@ -18,7 +18,9 @@ describe("HTTP error handling", () => {
     }
     app = await buildServer(
       { ...serviceSpies(), pool },
-      { disableRequestLogging: true },
+      // These cases provoke 5xx responses on purpose; keep their
+      // server-side error logs out of the test output.
+      { disableRequestLogging: true, logLevel: "silent" },
     )
   })
   afterEach(async () => {

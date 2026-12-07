@@ -21,6 +21,7 @@ import { quoteIdentifier, quoteQualifiedName } from "./identifier.js"
 import { translatePoolError } from "./pool.js"
 import {
   getPrivateMetadata,
+  isJsonType,
   normalizeType,
   SUPPORTED_TYPES,
 } from "./table-types.js"
@@ -85,6 +86,28 @@ function rowToJson(
   }
 
   return result
+}
+
+/**
+ * Convert one request value into a query parameter. The driver serialises a
+ * JavaScript array as a PostgreSQL array literal and passes strings through
+ * verbatim, neither of which is valid JSON, so every non-null value bound
+ * for a json/jsonb column is sent as JSON text. A JSON null is stored as SQL
+ * NULL, as before.
+ */
+function toParameter(
+  column: string,
+  value: unknown,
+  verified: VerifiedTable,
+): unknown {
+  if (value === null || value === undefined) {
+    return value
+  }
+  const dataType = verified.columnTypes[column]
+  if (dataType !== undefined && isJsonType(dataType)) {
+    return JSON.stringify(value)
+  }
+  return value
 }
 
 export interface PostgresDataRepositoryDependencies {
@@ -189,7 +212,7 @@ class PostgresDataRepository implements DataRepository {
     )
     const columns = keys.map((k) => quoteIdentifier(k)).join(", ")
     const placeholders = keys.map((_, index) => `$${index + 1}`).join(", ")
-    const valueList = keys.map((k) => values[k])
+    const valueList = keys.map((k) => toParameter(k, values[k], verified))
 
     const readable = verified.table.readableColumns
     const returning =
@@ -236,7 +259,7 @@ class PostgresDataRepository implements DataRepository {
     const assignments = keys
       .map((k, index) => `${quoteIdentifier(k)} = $${index + 1}`)
       .join(", ")
-    const valueList = keys.map((k) => values[k])
+    const valueList = keys.map((k) => toParameter(k, values[k], verified))
 
     const readable = verified.table.readableColumns
     const returning =

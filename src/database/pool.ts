@@ -39,6 +39,32 @@ const DEFAULT_MAX_CONNECTIONS = 10
 const DEFAULT_ACQUIRE_TIMEOUT_MS = 10_000
 const DEFAULT_QUERY_TIMEOUT_MS = 10_000
 
+const PG_OID_DATE = 1082
+const PG_OID_TIMESTAMP = 1114
+
+/**
+ * Text-format type parsers for the runtime pool. `date` and `timestamp
+ * without time zone` carry no zone, so the driver's default (a JavaScript
+ * Date built in the process's local zone) shifts them by the server's UTC
+ * offset once serialised. Both are kept as PostgreSQL rendered them and
+ * converted to ISO 8601 text by the data repository. `timestamptz` and every
+ * other type keep the driver defaults.
+ */
+const keepText = (value: string): string => value
+export const RUNTIME_TYPE_PARSERS = {
+  getTypeParser: ((oid: number, format?: "text" | "binary") => {
+    if (
+      format !== "binary" &&
+      (oid === PG_OID_DATE || oid === PG_OID_TIMESTAMP)
+    ) {
+      return keepText
+    }
+    return format === undefined
+      ? pg.types.getTypeParser(oid)
+      : pg.types.getTypeParser(oid, format)
+  }) as typeof pg.types.getTypeParser,
+}
+
 class BoundedPool implements Pool {
   private readonly pool: pg.Pool
   private readonly logger?: PoolConfig["logger"]
@@ -70,6 +96,7 @@ class BoundedPool implements Pool {
       query_timeout: queryTimeoutMs,
       idleTimeoutMillis: 30_000,
       allowExitOnIdle: false,
+      types: RUNTIME_TYPE_PARSERS,
     })
 
     this.pool.on("error", (error: unknown) => {
@@ -242,40 +269,36 @@ export function translatePoolError(error: unknown): AppError {
     return error
   }
 
+  // The original error rides along as `cause` for server-side logging only;
+  // it never reaches the public envelope.
+  const cause = { cause: error }
+
   if (isDatabaseUnavailableError(error)) {
     const message = error instanceof Error ? error.message : String(error)
     const lower = message.toLowerCase()
+    const unavailable = (publicMessage: string): AppError =>
+      new AppError("DATABASE_UNAVAILABLE", publicMessage, 503, undefined, cause)
 
     if (lower.includes("password authentication failed")) {
-      return new AppError(
-        "DATABASE_UNAVAILABLE",
-        "Database authentication failed",
-        503,
-      )
+      return unavailable("Database authentication failed")
     }
 
     if (lower.includes("timeout")) {
-      return new AppError(
-        "DATABASE_UNAVAILABLE",
-        "Database operation timed out",
-        503,
-      )
+      return unavailable("Database operation timed out")
     }
 
     if (lower.includes("connection terminated")) {
-      return new AppError(
-        "DATABASE_UNAVAILABLE",
-        "Database connection was terminated unexpectedly",
-        503,
-      )
+      return unavailable("Database connection was terminated unexpectedly")
     }
 
-    return new AppError("DATABASE_UNAVAILABLE", "Database is unavailable", 503)
+    return unavailable("Database is unavailable")
   }
 
   return new AppError(
     "INTERNAL_ERROR",
     "An unexpected database error occurred",
     500,
+    undefined,
+    cause,
   )
 }
