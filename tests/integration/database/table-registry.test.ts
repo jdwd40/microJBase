@@ -363,6 +363,64 @@ describe("table registry", () => {
     await dropTestTable(tableName)
   })
 
+  describe("mixed-case table names (#91)", () => {
+    const MIXED = "MixedCaseNotes"
+    const quoted = `public.${quoteIdentifier(MIXED)}`
+
+    async function createMixedTable(privileges: string): Promise<void> {
+      const role = quoteIdentifier(runtimeRoleName)
+      await withAdminClient((admin) =>
+        admin.query(`
+          DROP TABLE IF EXISTS ${quoted};
+          CREATE TABLE ${quoted} (
+            id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+            "Title" text
+          );
+          ALTER TABLE ${quoted} ENABLE ROW LEVEL SECURITY;
+          ALTER TABLE ${quoted} FORCE ROW LEVEL SECURITY;
+          CREATE POLICY mixed_all ON ${quoted} FOR ALL TO ${role}
+            USING (true) WITH CHECK (true);
+          GRANT USAGE ON SCHEMA public TO ${role};
+          GRANT ${privileges} ON ${quoted} TO ${role};
+        `),
+      )
+    }
+
+    function build() {
+      return withRuntimeClient((client) =>
+        buildTableRegistry(
+          { mappings: [{ alias: "mixed", schema: "public", table: MIXED }] },
+          { query: (text, values) => client.query(text, values) },
+        ),
+      )
+    }
+
+    afterAll(async () => {
+      await withAdminClient((admin) =>
+        admin.query(`DROP TABLE IF EXISTS ${quoted}`),
+      )
+    })
+
+    it("builds a registry entry for a correctly configured mixed-case table", async () => {
+      await createMixedTable("SELECT, INSERT, UPDATE, DELETE")
+      const registry = await build()
+      expect(registry.get("mixed")).toMatchObject({
+        schema: "public",
+        table: MIXED,
+        readableColumns: ["id", "Title"],
+        updatableColumns: ["Title"],
+      })
+    })
+
+    it("still refuses a mixed-case table the runtime role cannot delete from", async () => {
+      await createMixedTable("SELECT, INSERT, UPDATE")
+      await expect(build()).rejects.toMatchObject({
+        code: "DATABASE_UNAVAILABLE",
+        message: expect.stringContaining("Runtime role cannot delete from"),
+      })
+    })
+  })
+
   it("rejects missing effective privilege", async () => {
     const tableName = `test_no_priv_${Date.now()}`
     await createTestTable(tableName, { grant: false })
