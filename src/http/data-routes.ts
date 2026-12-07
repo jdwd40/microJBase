@@ -7,19 +7,29 @@
 import type {
   FastifyInstance,
   FastifyPluginOptions,
+  FastifyReply,
   FastifyRequest,
 } from "fastify"
 
 import type { AuthService } from "../contracts/index.js"
 import type { DataService } from "../data/index.js"
 
+import { AppError } from "../core/index.js"
+
 import { extractBearerToken } from "./bearer.js"
+import type { InMemoryRateLimiter } from "./rate-limiter.js"
 import { sendAppError, sendList, sendSuccess } from "./responses.js"
 
 interface DataRouteDependencies {
   applicationAccess?: import("../application-access.js").ApplicationAccess
   authService: AuthService
   dataService: DataService
+  /**
+   * Limits the shared-mode credential and administration endpoints
+   * (authorize, redeem, session exchange, member and exposure changes) per
+   * client and endpoint. Scoped CRUD is not limited.
+   */
+  appRateLimiter?: InMemoryRateLimiter
 }
 
 export async function registerDataRoutes(
@@ -48,6 +58,22 @@ export async function registerDataRoutes(
       await authenticate(token, deps.authService),
     )
   }
+  /** Sends 429 and returns true when the caller is over the limit. */
+  function rateLimited(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    endpoint: string,
+  ): boolean {
+    const limiter = deps.appRateLimiter
+    if (limiter === undefined) return false
+    const limit = limiter.check(`apps:${endpoint}:${request.ip}`)
+    if (limit.allowed) return false
+    void sendAppError(
+      reply.header("Retry-After", String(limit.retryAfterSeconds)),
+      new AppError("RATE_LIMITED", "Rate limit exceeded", 429),
+    )
+    return true
+  }
   if (access) {
     app.get("/v1/apps/:app/admin/schema", async (request, reply) => {
       try {
@@ -68,6 +94,7 @@ export async function registerDataRoutes(
       method: ["PUT", "DELETE"],
       url: "/v1/apps/:app/admin/exposures/:alias",
       handler: async (request, reply) => {
+        if (rateLimited(request, reply, "exposures")) return reply
         try {
           const { app: appId, alias } = request.params as {
             app: string
@@ -87,6 +114,7 @@ export async function registerDataRoutes(
     })
     for (const action of ["authorize", "redeem"] as const) {
       app.post(`/v1/apps/:app/${action}`, async (request, reply) => {
+        if (rateLimited(request, reply, action)) return reply
         try {
           const { app: appId } = request.params as { app: string }
           const value = await access.handoff(
@@ -109,6 +137,7 @@ export async function registerDataRoutes(
       method: ["PUT", "DELETE"],
       url: "/v1/apps/:app/admin/members/:user",
       handler: async (request, reply) => {
+        if (rateLimited(request, reply, "members")) return reply
         try {
           const { app: appId, user } = request.params as {
             app: string
@@ -127,6 +156,7 @@ export async function registerDataRoutes(
       },
     })
     app.post("/v1/apps/:app/session", async (request, reply) => {
+      if (rateLimited(request, reply, "session")) return reply
       try {
         const { app: appId } = request.params as { app: string }
         const token = await access.exchange(
@@ -254,7 +284,6 @@ async function authenticate(
   authService: AuthService,
 ): Promise<{ userId: string }> {
   if (token === null) {
-    const { AppError } = await import("../core/index.js")
     throw new AppError("AUTH_REQUIRED", "Authentication required", 401)
   }
 

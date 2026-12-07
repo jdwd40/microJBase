@@ -129,6 +129,10 @@ session and app replaces the old app token. Other apps are unaffected.
 | PUT or DELETE /admin/members/{user_uuid} | App admin grants or removes ordinary membership. Only the operator can appoint or remove admins. |
 | PUT or DELETE /admin/exposures/{alias} | App admin shows or hides an operator-approved mapping. |
 
+`/session`, `/authorize`, `/redeem`, `/admin/members` and `/admin/exposures`
+are rate limited to 30 requests per minute per client and endpoint
+(`429 RATE_LIMITED` with `Retry-After`). Scoped data routes are not limited.
+
 For separate origins, each app backend generates a fresh random PKCE
 verifier and independent state nonce and stores them in the initiating
 browser's server-side session. Send its base64url SHA-256 challenge and

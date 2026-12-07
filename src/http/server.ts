@@ -217,7 +217,15 @@ function registerRoutes(
       authService: deps.authService,
       dataService: deps.dataService,
       ...(deps.applicationAccess
-        ? { applicationAccess: deps.applicationAccess }
+        ? {
+            applicationAccess: deps.applicationAccess,
+            // Own limiter: shared-mode handoffs are never coupled to the
+            // global login/register budget.
+            appRateLimiter: new InMemoryRateLimiter({
+              attemptsPerWindow: 30,
+              windowMs: 60_000,
+            }),
+          }
         : {}),
     }),
   )
