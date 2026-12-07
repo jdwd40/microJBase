@@ -118,6 +118,23 @@ describe("AuthService", () => {
     expect(repository.createUserAndSession).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    [
+      "an unavailable-database error",
+      new AuthError("DATABASE_UNAVAILABLE", "Database is unavailable", 503),
+    ],
+    ["a plain error", new Error("connection reset")],
+  ])(
+    "propagates %s from the repository unchanged instead of a 409",
+    async (_label, failure) => {
+      const { repository, service } = setup()
+      repository.createUserAndSession.mockRejectedValue(failure)
+      await expect(
+        service.register({ email: user.email, password }),
+      ).rejects.toBe(failure)
+    },
+  )
+
   it("logs in an existing user with the default seven-day session and only public fields", async () => {
     const { service, repository } = setup({ now: () => now })
     repository.findByEmail.mockResolvedValue({ ...user, passwordHash })
