@@ -383,6 +383,121 @@ describe("data repository", () => {
     })
   })
 
+  describe("dates, timestamps and JSONB against PostgreSQL (#90)", () => {
+    const TYPED = "typed_values"
+    let typed: ExposedTable
+    let previousTz: string | undefined
+
+    beforeAll(async () => {
+      // A non-UTC process zone with daylight saving on the test date: the
+      // old Date-based parsing shifted `date` and `timestamp` by an hour.
+      previousTz = process.env.TZ
+      process.env.TZ = "Europe/London"
+      await withAdminClient(async (admin) => {
+        const role = quoteIdentifier(runtimeRoleName)
+        await admin.query(`
+          DROP TABLE IF EXISTS public.${TYPED};
+          CREATE TABLE public.${TYPED} (
+            id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+            d date,
+            ts timestamp,
+            tstz timestamptz,
+            doc jsonb
+          );
+          ALTER TABLE public.${TYPED} ENABLE ROW LEVEL SECURITY;
+          ALTER TABLE public.${TYPED} FORCE ROW LEVEL SECURITY;
+          CREATE POLICY typed_all ON public.${TYPED} FOR ALL TO ${role}
+            USING (true) WITH CHECK (true);
+          GRANT SELECT, INSERT, UPDATE, DELETE ON public.${TYPED} TO ${role};
+        `)
+      })
+      const client = await pool.connect()
+      try {
+        const registry = await buildTableRegistry(
+          { mappings: [{ alias: TYPED, schema: "public", table: TYPED }] },
+          { query: (text, values) => client.query(text, values) },
+        )
+        typed = registry.get(TYPED) as ExposedTable
+      } finally {
+        client.release()
+      }
+    })
+
+    afterAll(async () => {
+      if (previousTz === undefined) delete process.env.TZ
+      else process.env.TZ = previousTz
+      await withAdminClient((admin) =>
+        admin.query(`DROP TABLE IF EXISTS public.${TYPED}`),
+      )
+    })
+
+    it("returns date and timestamp values as stored, independent of the process zone", async () => {
+      expect(new Date("2026-07-01T00:00:00").getTimezoneOffset()).toBe(-60)
+      const created = await repository.create({
+        identity: { userId: ALICE },
+        table: typed,
+        values: {
+          d: "2026-07-01",
+          ts: "2026-07-01T12:00:00",
+          tstz: "2026-07-01T12:00:00Z",
+        },
+      })
+      expect(created).toMatchObject({
+        d: "2026-07-01",
+        ts: "2026-07-01T12:00:00",
+        tstz: "2026-07-01T12:00:00.000Z",
+      })
+      const read = await repository.findById({
+        identity: { userId: ALICE },
+        table: typed,
+        id: created.id as string,
+      })
+      expect(read).toMatchObject({
+        d: "2026-07-01",
+        ts: "2026-07-01T12:00:00",
+        tstz: "2026-07-01T12:00:00.000Z",
+      })
+      const stored = await withAdminClient((admin) =>
+        admin.query<{ d: string; ts: string }>(
+          `SELECT d::text AS d, ts::text AS ts FROM public.${TYPED} WHERE id = $1`,
+          [created.id],
+        ),
+      )
+      expect(stored.rows[0]).toEqual({
+        d: "2026-07-01",
+        ts: "2026-07-01 12:00:00",
+      })
+    })
+
+    it.each([
+      ["an array", ["a", "b"], "array"],
+      ["a top-level string", "hello", "string"],
+      ["a number", 42, "number"],
+      ["an object", { nested: [1, { x: null }] }, "object"],
+    ])("round-trips %s through jsonb", async (_label, doc, jsonType) => {
+      const created = await repository.create({
+        identity: { userId: ALICE },
+        table: typed,
+        values: { doc },
+      })
+      expect(created.doc).toEqual(doc)
+      const stored = await withAdminClient((admin) =>
+        admin.query<{ kind: string }>(
+          `SELECT jsonb_typeof(doc) AS kind FROM public.${TYPED} WHERE id = $1`,
+          [created.id],
+        ),
+      )
+      expect(stored.rows[0]?.kind).toBe(jsonType)
+      const updated = await repository.updateById({
+        identity: { userId: ALICE },
+        table: typed,
+        id: created.id as string,
+        values: { doc: ["updated", doc] },
+      })
+      expect(updated?.doc).toEqual(["updated", doc])
+    })
+  })
+
   describe("RLS isolation", () => {
     beforeEach(async () => {
       await clearTodos()
