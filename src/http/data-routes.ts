@@ -4,6 +4,8 @@
 // docs/api-spec.md. All routes parse the bearer token, authenticate via
 // AuthService, build an identity, and call the existing DataService.
 
+import { createHash } from "node:crypto"
+
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify"
 
 import type { AuthService } from "../contracts/index.js"
@@ -21,10 +23,30 @@ interface DataRouteDependencies {
   dataService: DataService
   /**
    * Limits the shared-mode credential and administration endpoints
-   * (authorize, redeem, session exchange, member and exposure changes) per
-   * client and endpoint. Scoped CRUD is not limited.
+   * (authorize, redeem, session exchange, member and exposure changes).
+   * Scoped CRUD is not limited.
    */
-  appRateLimiter?: InMemoryRateLimiter
+  appRateLimits?: AppRateLimits
+}
+
+/**
+ * Shared-mode handoffs arrive through gateways and app backends, so many
+ * users share one client address. The working limit is therefore keyed on
+ * the app and the presented credential (a digest, never the raw value): one
+ * session, token or code gets `perCredential` attempts. `perClient` is a far
+ * higher per-address ceiling that still bounds a flood of invalid
+ * credentials, each of which would otherwise get its own bucket.
+ */
+export interface AppRateLimits {
+  perCredential: InMemoryRateLimiter
+  perClient: InMemoryRateLimiter
+}
+
+function credentialKey(authorization: string | string[] | undefined): string {
+  const value = Array.isArray(authorization)
+    ? authorization.join("\n")
+    : (authorization ?? "")
+  return createHash("sha256").update(value, "utf8").digest("base64url")
 }
 
 export async function registerDataRoutes(
@@ -57,9 +79,15 @@ export async function registerDataRoutes(
     reply: FastifyReply,
     endpoint: string,
   ): boolean {
-    const limiter = deps.appRateLimiter
-    if (limiter === undefined) return false
-    const limit = limiter.check(`apps:${endpoint}:${request.ip}`)
+    const limits = deps.appRateLimits
+    if (limits === undefined) return false
+    const { app: appId } = request.params as { app: string }
+    const perCredential = limits.perCredential.check(
+      `apps:${endpoint}:${appId}:${credentialKey(request.headers.authorization)}`,
+    )
+    const limit = perCredential.allowed
+      ? limits.perClient.check(`apps:${endpoint}:${request.ip}`)
+      : perCredential
     if (limit.allowed) return false
     void sendAppError(
       reply.header("Retry-After", String(limit.retryAfterSeconds)),

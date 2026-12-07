@@ -232,12 +232,19 @@ function registerRoutes(
       ...(deps.applicationAccess
         ? {
             applicationAccess: deps.applicationAccess,
-            // Own limiter: shared-mode handoffs are never coupled to the
-            // global login/register budget.
-            appRateLimiter: new InMemoryRateLimiter({
-              attemptsPerWindow: 30,
-              windowMs: 60_000,
-            }),
+            // Own limiters: shared-mode handoffs are never coupled to the
+            // global login/register budget. See AppRateLimits.
+            appRateLimits: {
+              perCredential: new InMemoryRateLimiter({
+                attemptsPerWindow: 30,
+                windowMs: 60_000,
+                maxEntries: 50_000,
+              }),
+              perClient: new InMemoryRateLimiter({
+                attemptsPerWindow: 600,
+                windowMs: 60_000,
+              }),
+            },
           }
         : {}),
     }),
