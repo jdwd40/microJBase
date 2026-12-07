@@ -812,29 +812,52 @@ export function mapSchemaCatalogue(
   constraintRows: readonly SchemaCatalogueRow[] = [],
   indexRows: readonly SchemaCatalogueRow[] = [],
 ): SchemaCatalogue {
+  const schemaOwners = mapSchemaRows(schemaRows)
+  const tablesBySchema = mapTableRows(tableRows, schemaOwners)
+  attachColumns(columnRows, tablesBySchema)
+  attachConstraints(constraintRows, tablesBySchema)
+  attachIndexes(indexRows, tablesBySchema)
+  return assembleCatalogue(schemaOwners, tablesBySchema)
+}
+
+type TablesBySchema = Map<string, Map<string, ValidatedTable>>
+
+/** Checks a row's kind and that it carries NULL in every foreign field. */
+function requireRowShape(
+  row: SchemaCatalogueRow,
+  kind: SchemaCatalogueRow["row_kind"],
+  nullFields: readonly (keyof SchemaCatalogueRow)[],
+): void {
+  if (row.row_kind !== kind) {
+    throw malformed(`${kind} row set contains a non-${kind} row`)
+  }
+  for (const field of nullFields) {
+    requireNull(row[field], field)
+  }
+}
+
+function mapSchemaRows(
+  schemaRows: readonly SchemaCatalogueRow[],
+): Map<string, string> {
   const schemaOwners = new Map<string, string>()
   for (const row of schemaRows) {
-    if (row.row_kind !== "schema") {
-      throw malformed("schema row set contains a non-schema row")
-    }
-    for (const field of SCHEMA_ROW_NULL_FIELDS) {
-      requireNull(row[field], field)
-    }
+    requireRowShape(row, "schema", SCHEMA_ROW_NULL_FIELDS)
     const name = requireString(row.schema_name, "schema_name")
     if (schemaOwners.has(name)) {
       throw malformed(`duplicate schema "${name}"`)
     }
     schemaOwners.set(name, requireString(row.owner, "owner"))
   }
+  return schemaOwners
+}
 
-  const tablesBySchema = new Map<string, Map<string, ValidatedTable>>()
+function mapTableRows(
+  tableRows: readonly SchemaCatalogueRow[],
+  schemaOwners: ReadonlyMap<string, string>,
+): TablesBySchema {
+  const tablesBySchema: TablesBySchema = new Map()
   for (const row of tableRows) {
-    if (row.row_kind !== "table") {
-      throw malformed("table row set contains a non-table row")
-    }
-    for (const field of TABLE_ROW_NULL_FIELDS) {
-      requireNull(row[field], field)
-    }
+    requireRowShape(row, "table", TABLE_ROW_NULL_FIELDS)
     const schemaName = requireString(row.schema_name, "schema_name")
     const tableName = requireString(row.table_name, "table_name")
     if (!schemaOwners.has(schemaName)) {
@@ -863,123 +886,132 @@ export function mapSchemaCatalogue(
       indexes: [],
     })
   }
+  return tablesBySchema
+}
 
+/**
+ * Validates a column/constraint/index row's shape and returns its parent
+ * table; a row whose table did not appear in the read fails closed.
+ */
+function requireParentTable(
+  row: SchemaCatalogueRow,
+  kind: "column" | "constraint" | "index",
+  nullFields: readonly (keyof SchemaCatalogueRow)[],
+  tablesBySchema: TablesBySchema,
+): { table: ValidatedTable; qualified: string } {
+  requireRowShape(row, kind, nullFields)
+  const schemaName = requireString(row.schema_name, "schema_name")
+  const tableName = requireString(row.table_name, "table_name")
+  const table = tablesBySchema.get(schemaName)?.get(tableName)
+  if (table === undefined) {
+    throw malformed(
+      `${kind} row for "${schemaName}.${tableName}" has no matching table row`,
+    )
+  }
+  return { table, qualified: `${schemaName}.${tableName}` }
+}
+
+function attachColumns(
+  columnRows: readonly SchemaCatalogueRow[],
+  tablesBySchema: TablesBySchema,
+): void {
   for (const row of columnRows) {
-    if (row.row_kind !== "column") {
-      throw malformed("column row set contains a non-column row")
-    }
-    for (const field of COLUMN_ROW_NULL_FIELDS) {
-      requireNull(row[field], field)
-    }
-    const schemaName = requireString(row.schema_name, "schema_name")
-    const tableName = requireString(row.table_name, "table_name")
-    const table = tablesBySchema.get(schemaName)?.get(tableName)
-    if (table === undefined) {
-      throw malformed(
-        `column row for "${schemaName}.${tableName}" has no matching table row`,
-      )
-    }
+    const { table, qualified } = requireParentTable(
+      row,
+      "column",
+      COLUMN_ROW_NULL_FIELDS,
+      tablesBySchema,
+    )
     const column = mapColumn(row)
     for (const existing of table.columns) {
       if (existing.ordinal === column.ordinal) {
-        throw malformed(
-          `duplicate ordinal ${column.ordinal} in "${schemaName}.${tableName}"`,
-        )
+        throw malformed(`duplicate ordinal ${column.ordinal} in "${qualified}"`)
       }
       if (existing.name === column.name) {
-        throw malformed(
-          `duplicate column "${column.name}" in "${schemaName}.${tableName}"`,
-        )
+        throw malformed(`duplicate column "${column.name}" in "${qualified}"`)
       }
     }
     table.columns.push(column)
   }
+}
 
+function attachConstraints(
+  constraintRows: readonly SchemaCatalogueRow[],
+  tablesBySchema: TablesBySchema,
+): void {
   for (const row of constraintRows) {
-    if (row.row_kind !== "constraint") {
-      throw malformed("constraint row set contains a non-constraint row")
-    }
-    for (const field of CONSTRAINT_ROW_NULL_FIELDS) {
-      requireNull(row[field], field)
-    }
-    const schemaName = requireString(row.schema_name, "schema_name")
-    const tableName = requireString(row.table_name, "table_name")
-    const table = tablesBySchema.get(schemaName)?.get(tableName)
-    if (table === undefined) {
-      throw malformed(
-        `constraint row for "${schemaName}.${tableName}" has no matching table row`,
-      )
-    }
+    const { table, qualified } = requireParentTable(
+      row,
+      "constraint",
+      CONSTRAINT_ROW_NULL_FIELDS,
+      tablesBySchema,
+    )
     const constraint = mapConstraint(row)
     if (
       table.constraints.some((existing) => existing.name === constraint.name)
     ) {
       throw malformed(
-        `duplicate constraint "${constraint.name}" in "${schemaName}.${tableName}"`,
+        `duplicate constraint "${constraint.name}" in "${qualified}"`,
       )
     }
     table.constraints.push(constraint)
   }
+}
 
+function attachIndexes(
+  indexRows: readonly SchemaCatalogueRow[],
+  tablesBySchema: TablesBySchema,
+): void {
   for (const row of indexRows) {
-    if (row.row_kind !== "index") {
-      throw malformed("index row set contains a non-index row")
-    }
-    for (const field of INDEX_ROW_NULL_FIELDS) {
-      requireNull(row[field], field)
-    }
-    const schemaName = requireString(row.schema_name, "schema_name")
-    const tableName = requireString(row.table_name, "table_name")
-    const table = tablesBySchema.get(schemaName)?.get(tableName)
-    if (table === undefined) {
-      throw malformed(
-        `index row for "${schemaName}.${tableName}" has no matching table row`,
-      )
-    }
+    const { table, qualified } = requireParentTable(
+      row,
+      "index",
+      INDEX_ROW_NULL_FIELDS,
+      tablesBySchema,
+    )
     const index = mapIndex(row)
     if (table.indexes.some((existing) => existing.name === index.name)) {
-      throw malformed(
-        `duplicate index "${index.name}" in "${schemaName}.${tableName}"`,
-      )
+      throw malformed(`duplicate index "${index.name}" in "${qualified}"`)
     }
     table.indexes.push(index)
   }
+}
 
+function freezeTable(
+  schema: string,
+  name: string,
+  table: ValidatedTable,
+): SchemaCatalogueTable {
+  table.columns.sort((a, b) => a.ordinal - b.ordinal)
+  table.constraints.sort(compareByName)
+  table.indexes.sort(compareByName)
+  return Object.freeze({
+    schema,
+    name,
+    owner: table.owner,
+    kind: table.kind,
+    hasRowSecurity: table.hasRowSecurity,
+    hasForcedRowSecurity: table.hasForcedRowSecurity,
+    columns: Object.freeze(table.columns),
+    constraints: Object.freeze(table.constraints),
+    indexes: Object.freeze(table.indexes),
+  })
+}
+
+function assembleCatalogue(
+  schemaOwners: ReadonlyMap<string, string>,
+  tablesBySchema: TablesBySchema,
+): SchemaCatalogue {
   const schemas: SchemaCatalogueSchema[] = []
   for (const [name, owner] of schemaOwners) {
-    const tables: SchemaCatalogueTable[] = []
-    const tableMap = tablesBySchema.get(name)
-    if (tableMap !== undefined) {
-      for (const [tableName, table] of tableMap) {
-        table.columns.sort((a, b) => a.ordinal - b.ordinal)
-        table.constraints.sort(compareByName)
-        table.indexes.sort(compareByName)
-        tables.push(
-          Object.freeze({
-            schema: name,
-            name: tableName,
-            owner: table.owner,
-            kind: table.kind,
-            hasRowSecurity: table.hasRowSecurity,
-            hasForcedRowSecurity: table.hasForcedRowSecurity,
-            columns: Object.freeze(table.columns),
-            constraints: Object.freeze(table.constraints),
-            indexes: Object.freeze(table.indexes),
-          }),
-        )
-      }
-    }
-    tables.sort(compareByName)
-    schemas.push(
-      Object.freeze({
-        name,
-        owner,
-        tables: Object.freeze(tables),
-      }),
+    const tables = [...(tablesBySchema.get(name) ?? new Map())].map(
+      ([tableName, table]: [string, ValidatedTable]) =>
+        freezeTable(name, tableName, table),
     )
+    tables.sort(compareByName)
+    schemas.push(Object.freeze({ name, owner, tables: Object.freeze(tables) }))
   }
   schemas.sort(compareByName)
-
   return Object.freeze({ schemas: Object.freeze(schemas) })
 }
 

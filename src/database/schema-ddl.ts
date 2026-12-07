@@ -287,100 +287,124 @@ function renderNumericDefault(value: number): string {
   return expandExponential(rendered)
 }
 
+function renderTextLiteral(value: JsonPrimitive): string {
+  if (typeof value !== "string") {
+    throw invalidInput("text literal defaults must be strings")
+  }
+  return `${quoteLiteral(value)}::text`
+}
+
+function renderIntegerLiteral(value: JsonPrimitive): string {
+  if (typeof value !== "number" || !Number.isInteger(value)) {
+    throw invalidInput("integer literal defaults must be whole numbers")
+  }
+  if (!Number.isSafeInteger(value) || value < INT4_MIN || value > INT4_MAX) {
+    throw invalidInput("integer literal defaults must fit the int4 range")
+  }
+  return String(value)
+}
+
+function renderBigintLiteral(value: JsonPrimitive): string {
+  if (typeof value !== "number" || !Number.isInteger(value)) {
+    throw invalidInput("bigint literal defaults must be whole numbers")
+  }
+  // Every safe integer already fits int8; anything larger is not exactly
+  // representable as a JavaScript number and is refused.
+  if (!Number.isSafeInteger(value)) {
+    throw invalidInput("bigint literal defaults must fit the int8 range")
+  }
+  return String(value)
+}
+
+function renderNumericLiteral(value: JsonPrimitive): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw invalidInput("numeric literal defaults must be finite numbers")
+  }
+  return renderNumericDefault(value)
+}
+
+function renderBooleanLiteral(value: JsonPrimitive): string {
+  if (typeof value !== "boolean") {
+    throw invalidInput("boolean literal defaults must be true or false")
+  }
+  return value ? "TRUE" : "FALSE"
+}
+
+function renderUuidLiteral(value: JsonPrimitive): string {
+  if (typeof value !== "string" || !UUID_PATTERN.test(value)) {
+    throw invalidInput("uuid literal defaults must be UUID strings")
+  }
+  return `${quoteLiteral(value.toLowerCase())}::uuid`
+}
+
+function renderDateLiteral(value: JsonPrimitive): string {
+  if (typeof value !== "string" || !DATE_PATTERN.test(value)) {
+    throw invalidInput("date literal defaults must be YYYY-MM-DD strings")
+  }
+  if (!isValidDate(value)) {
+    throw invalidInput("date literal defaults must be real calendar dates")
+  }
+  return `${quoteLiteral(value)}::date`
+}
+
+function timestampLiteralRenderer(
+  cast: "timestamp" | "timestamptz",
+): (value: JsonPrimitive) => string {
+  return (value) => {
+    if (
+      typeof value !== "string" ||
+      !TIMESTAMP_PATTERN.test(value) ||
+      !isValidDate(value.slice(0, 10))
+    ) {
+      throw invalidInput(
+        "timestamp literal defaults must be ISO-8601 timestamp strings",
+      )
+    }
+    return `${quoteLiteral(value)}::${cast}`
+  }
+}
+
+function renderJsonbLiteral(value: JsonPrimitive): string {
+  if (value === null) {
+    return "NULL::jsonb"
+  }
+  if (
+    typeof value !== "string" &&
+    typeof value !== "number" &&
+    typeof value !== "boolean"
+  ) {
+    throw invalidInput("jsonb literal defaults must be JSON values")
+  }
+  const rendered = JSON.stringify(value)
+  if (rendered === undefined) {
+    throw invalidInput("jsonb literal defaults must be JSON values")
+  }
+  return `${quoteLiteral(rendered)}::jsonb`
+}
+
+// One renderer per allowlisted type. The Record type makes the lookup
+// exhaustive: adding a column type without a literal renderer fails to
+// compile. Each renderer validates strictly before any SQL text exists.
+const LITERAL_DEFAULT_RENDERERS: Readonly<
+  Record<DdlColumnType, (value: JsonPrimitive) => string>
+> = Object.freeze({
+  text: renderTextLiteral,
+  integer: renderIntegerLiteral,
+  bigint: renderBigintLiteral,
+  numeric: renderNumericLiteral,
+  boolean: renderBooleanLiteral,
+  uuid: renderUuidLiteral,
+  date: renderDateLiteral,
+  timestamp: timestampLiteralRenderer("timestamp"),
+  timestamptz: timestampLiteralRenderer("timestamptz"),
+  jsonb: renderJsonbLiteral,
+})
+
 function renderLiteralDefault(
   type: DdlColumnType,
   value: JsonPrimitive,
 ): string {
-  switch (type) {
-    case "text": {
-      if (typeof value !== "string") {
-        throw invalidInput("text literal defaults must be strings")
-      }
-      return `${quoteLiteral(value)}::text`
-    }
-    case "integer": {
-      if (typeof value !== "number" || !Number.isInteger(value)) {
-        throw invalidInput("integer literal defaults must be whole numbers")
-      }
-      if (
-        !Number.isSafeInteger(value) ||
-        value < INT4_MIN ||
-        value > INT4_MAX
-      ) {
-        throw invalidInput("integer literal defaults must fit the int4 range")
-      }
-      return String(value)
-    }
-    case "bigint": {
-      if (typeof value !== "number" || !Number.isInteger(value)) {
-        throw invalidInput("bigint literal defaults must be whole numbers")
-      }
-      // Every safe integer already fits int8; anything larger is not exactly
-      // representable as a JavaScript number and is refused.
-      if (!Number.isSafeInteger(value)) {
-        throw invalidInput("bigint literal defaults must fit the int8 range")
-      }
-      return String(value)
-    }
-    case "numeric": {
-      if (typeof value !== "number" || !Number.isFinite(value)) {
-        throw invalidInput("numeric literal defaults must be finite numbers")
-      }
-      return renderNumericDefault(value)
-    }
-    case "boolean": {
-      if (typeof value !== "boolean") {
-        throw invalidInput("boolean literal defaults must be true or false")
-      }
-      return value ? "TRUE" : "FALSE"
-    }
-    case "uuid": {
-      if (typeof value !== "string" || !UUID_PATTERN.test(value)) {
-        throw invalidInput("uuid literal defaults must be UUID strings")
-      }
-      return `${quoteLiteral(value.toLowerCase())}::uuid`
-    }
-    case "date": {
-      if (typeof value !== "string" || !DATE_PATTERN.test(value)) {
-        throw invalidInput("date literal defaults must be YYYY-MM-DD strings")
-      }
-      if (!isValidDate(value)) {
-        throw invalidInput("date literal defaults must be real calendar dates")
-      }
-      return `${quoteLiteral(value)}::date`
-    }
-    case "timestamp":
-    case "timestamptz": {
-      if (
-        typeof value !== "string" ||
-        !TIMESTAMP_PATTERN.test(value) ||
-        !isValidDate(value.slice(0, 10))
-      ) {
-        throw invalidInput(
-          "timestamp literal defaults must be ISO-8601 timestamp strings",
-        )
-      }
-      const cast = type === "timestamptz" ? "timestamptz" : "timestamp"
-      return `${quoteLiteral(value)}::${cast}`
-    }
-    case "jsonb": {
-      if (value === null) {
-        return "NULL::jsonb"
-      }
-      if (
-        typeof value !== "string" &&
-        typeof value !== "number" &&
-        typeof value !== "boolean"
-      ) {
-        throw invalidInput("jsonb literal defaults must be JSON values")
-      }
-      const rendered = JSON.stringify(value)
-      if (rendered === undefined) {
-        throw invalidInput("jsonb literal defaults must be JSON values")
-      }
-      return `${quoteLiteral(rendered)}::jsonb`
-    }
-  }
+  return LITERAL_DEFAULT_RENDERERS[type](value)
 }
 
 function renderDefaultClause(

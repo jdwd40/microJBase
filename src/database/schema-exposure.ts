@@ -388,7 +388,27 @@ export async function verifyExposureCandidate(
   probe: OwnershipComparisonProbe,
 ): Promise<ExposureVerification> {
   const qualified = `${schema}.${table}`
+  await assertRlsAndPrimaryKey(query, schema, table, qualified)
+  const columns = await classifyExposureColumns(query, schema, table, qualified)
+  await assertOnlyManagedOwnershipPolicies(
+    query,
+    { runtimeRole, schema, table, qualified, probe },
+    columns.columnNames,
+  )
+  return Object.freeze({
+    readableColumns: Object.freeze(columns.readableColumns),
+    insertableColumns: Object.freeze(columns.insertableColumns),
+    updatableColumns: Object.freeze(columns.updatableColumns),
+  })
+}
 
+/** The table exists, has ENABLE + FORCE RLS and a single uuid `id` key. */
+async function assertRlsAndPrimaryKey(
+  query: Query,
+  schema: string,
+  table: string,
+  qualified: string,
+): Promise<void> {
   const existsResult = await query<ExistsRow>(TABLE_EXISTS_SQL, [schema, table])
   if (existsResult.rows[0]?.exists !== true) {
     throw validation(`Table ${qualified} does not exist`)
@@ -420,52 +440,80 @@ export async function verifyExposureCandidate(
   if (normalizeType(pkColumn.data_type) !== "uuid") {
     throw validation(`Primary key "id" on ${qualified} must be type uuid`)
   }
+}
 
+interface ClassifiedColumns {
+  readonly columnNames: string[]
+  readonly readableColumns: string[]
+  readonly insertableColumns: string[]
+  readonly updatableColumns: string[]
+}
+
+/** Splits the table's columns into the grants the exposure will make. */
+async function classifyExposureColumns(
+  query: Query,
+  schema: string,
+  table: string,
+  qualified: string,
+): Promise<ClassifiedColumns> {
   const columnsResult = await query<{
     column_name: string
     data_type: string
     attgenerated: string
     attidentity: string
   }>(COLUMNS_SQL, [schema, table])
-  const columnNames: string[] = []
-  const readableColumns: string[] = []
-  const insertableColumns: string[] = []
-  const updatableColumns: string[] = []
+  const columns: ClassifiedColumns = {
+    columnNames: [],
+    readableColumns: [],
+    insertableColumns: [],
+    updatableColumns: [],
+  }
   for (const row of columnsResult.rows) {
-    columnNames.push(row.column_name)
-    const generated = row.attgenerated !== ""
-    const identity = row.attidentity !== ""
+    columns.columnNames.push(row.column_name)
     // Insert/update grants are restricted to supported types exactly like
     // readable columns: a column the data contract cannot represent (for
     // example bytea) must not receive a grant the API can never honour
     // (R5 review, JDW-23).
-    const supported = isSupportedType(row.data_type)
-    if (supported) {
-      readableColumns.push(row.column_name)
-    }
-    if (supported && !generated && !identity) {
-      insertableColumns.push(row.column_name)
-    }
-    if (supported && row.column_name !== "id" && !generated && !identity) {
-      updatableColumns.push(row.column_name)
+    if (!isSupportedType(row.data_type)) continue
+    columns.readableColumns.push(row.column_name)
+    if (row.attgenerated !== "" || row.attidentity !== "") continue
+    columns.insertableColumns.push(row.column_name)
+    if (row.column_name !== "id") {
+      columns.updatableColumns.push(row.column_name)
     }
   }
-  if (readableColumns.length === 0) {
+  if (columns.readableColumns.length === 0) {
     throw validation(`Table ${qualified} has no readable columns`)
   }
-  if (insertableColumns.length === 0) {
+  if (columns.insertableColumns.length === 0) {
     throw validation(`Table ${qualified} has no insertable columns`)
   }
-  if (updatableColumns.length === 0) {
+  if (columns.updatableColumns.length === 0) {
     throw validation(`Table ${qualified} has no updatable columns`)
   }
+  return columns
+}
 
-  // Strict policy check: for every command the runtime role will exercise,
-  // the applicable policies must be exactly the module-owned ownership policy
-  // (deterministic name plus the frozen ownership expression rendered by this
-  // server). Any other permissive policy applicable to the role would OR with
-  // the ownership policy and expose one tenant's rows to another, so it fails
-  // closed here.
+/**
+ * Strict policy check: for every command the runtime role will exercise,
+ * the applicable policies must be exactly the module-owned ownership policy
+ * (deterministic name plus the frozen ownership expression rendered by this
+ * server). Any other permissive policy applicable to the role would OR with
+ * the ownership policy and expose one tenant's rows to another, so it fails
+ * closed here.
+ */
+async function assertOnlyManagedOwnershipPolicies(
+  query: Query,
+  target: {
+    runtimeRole: string
+    schema: string
+    table: string
+    qualified: string
+    probe: OwnershipComparisonProbe
+  },
+  columnNames: readonly string[],
+): Promise<void> {
+  const { runtimeRole, schema, table, qualified, probe } = target
   const policiesResult = await query<ApplicablePolicyRow>(
     APPLICABLE_POLICIES_SQL,
     [schema, table, runtimeRole],
@@ -477,24 +525,22 @@ export async function verifyExposureCandidate(
   >()
   const candidateCache = new Map<string, Promise<RenderedPolicyExpressions>>()
   for (const { template, policyCommand } of RUNTIME_EXERCISED_COMMANDS) {
+    const isModulePolicy = (row: ApplicablePolicyRow): Promise<boolean> =>
+      matchesModuleOwnershipPolicy(
+        row,
+        table,
+        columnNames,
+        template,
+        schema,
+        probe,
+        comparisonCache,
+        candidateCache,
+      )
     const commandPolicies = applicablePolicies.filter(
       (row) => row.command === policyCommand || row.command === "*",
     )
     const hasModulePolicy = (
-      await Promise.all(
-        commandPolicies.map((row) =>
-          matchesModuleOwnershipPolicy(
-            row,
-            table,
-            columnNames,
-            template,
-            schema,
-            probe,
-            comparisonCache,
-            candidateCache,
-          ),
-        ),
-      )
+      await Promise.all(commandPolicies.map(isModulePolicy))
     ).some(Boolean)
     if (!hasModulePolicy) {
       throw validation(
@@ -504,18 +550,7 @@ export async function verifyExposureCandidate(
     const broader = (
       await Promise.all(
         commandPolicies.map(
-          async (row) =>
-            row.permissive &&
-            !(await matchesModuleOwnershipPolicy(
-              row,
-              table,
-              columnNames,
-              template,
-              schema,
-              probe,
-              comparisonCache,
-              candidateCache,
-            )),
+          async (row) => row.permissive && !(await isModulePolicy(row)),
         ),
       )
     ).some(Boolean)
@@ -525,12 +560,6 @@ export async function verifyExposureCandidate(
       )
     }
   }
-
-  return Object.freeze({
-    readableColumns: Object.freeze(readableColumns),
-    insertableColumns: Object.freeze(insertableColumns),
-    updatableColumns: Object.freeze(updatableColumns),
-  })
 }
 
 function isStringArray(value: unknown): value is readonly string[] {
