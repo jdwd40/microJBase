@@ -40,4 +40,20 @@ describe("translatePoolError", () => {
       message: "Database authentication failed",
     })
   })
+
+  it.each([
+    ["the client-side query timeout", new Error("Query read timeout")],
+    [
+      "a server-side statement timeout",
+      Object.assign(new Error("canceling statement due to statement timeout"), {
+        code: "57014",
+      }),
+    ],
+  ])("maps %s to a 503 timeout", (_label, failure) => {
+    expect(translatePoolError(failure).toJSON()).toEqual({
+      code: "DATABASE_UNAVAILABLE",
+      status: 503,
+      message: "Database operation timed out",
+    })
+  })
 })

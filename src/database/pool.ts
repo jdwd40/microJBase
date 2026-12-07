@@ -39,6 +39,7 @@ const DEFAULT_MAX_CONNECTIONS = 10
 const DEFAULT_ACQUIRE_TIMEOUT_MS = 10_000
 const DEFAULT_QUERY_TIMEOUT_MS = 10_000
 const IDLE_IN_TRANSACTION_TIMEOUT_MS = 60_000
+const CLIENT_TIMEOUT_GRACE_MS = 500
 
 const PG_OID_DATE = 1082
 const PG_OID_TIMESTAMP = 1114
@@ -94,7 +95,10 @@ class BoundedPool implements Pool {
       connectionString: config.databaseUrl,
       max: maxConnections,
       connectionTimeoutMillis: acquireTimeoutMs,
-      query_timeout: queryTimeoutMs,
+      // The client waits a little longer than the server-side limit so
+      // PostgreSQL's own cancel (which leaves the connection reusable)
+      // normally wins the race.
+      query_timeout: queryTimeoutMs + CLIENT_TIMEOUT_GRACE_MS,
       // The client-side query_timeout only stops waiting: PostgreSQL keeps
       // running the statement after the connection goes back to the pool.
       // The same limit server-side cancels it there too (SQLSTATE 57014,
@@ -266,6 +270,10 @@ function isDatabaseUnavailableError(error: unknown): boolean {
     return true
   }
   if (lower.includes("timeout") && lower.includes("database")) {
+    return true
+  }
+  // pg's client-side query_timeout ("Query read timeout").
+  if (lower.includes("query read timeout")) {
     return true
   }
 
