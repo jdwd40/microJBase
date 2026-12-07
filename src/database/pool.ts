@@ -38,6 +38,7 @@ export interface Pool extends AsyncDisposable {
 const DEFAULT_MAX_CONNECTIONS = 10
 const DEFAULT_ACQUIRE_TIMEOUT_MS = 10_000
 const DEFAULT_QUERY_TIMEOUT_MS = 10_000
+const IDLE_IN_TRANSACTION_TIMEOUT_MS = 60_000
 
 const PG_OID_DATE = 1082
 const PG_OID_TIMESTAMP = 1114
@@ -94,6 +95,13 @@ class BoundedPool implements Pool {
       max: maxConnections,
       connectionTimeoutMillis: acquireTimeoutMs,
       query_timeout: queryTimeoutMs,
+      // The client-side query_timeout only stops waiting: PostgreSQL keeps
+      // running the statement after the connection goes back to the pool.
+      // The same limit server-side cancels it there too (SQLSTATE 57014,
+      // already reported as 503). A transaction left idle (a stuck handler)
+      // is ended rather than holding locks and a connection indefinitely.
+      statement_timeout: queryTimeoutMs,
+      idle_in_transaction_session_timeout: IDLE_IN_TRANSACTION_TIMEOUT_MS,
       idleTimeoutMillis: 30_000,
       allowExitOnIdle: false,
       types: RUNTIME_TYPE_PARSERS,
