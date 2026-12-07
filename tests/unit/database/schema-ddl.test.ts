@@ -1416,3 +1416,41 @@ describe("V02-07..V02-09 table and column builders", () => {
     }
   })
 })
+
+describe("identifier length cap (#54)", () => {
+  const at = "a".repeat(63)
+  const over = "a".repeat(64)
+  const message = "SQL identifier must be at most 63 characters"
+
+  it("accepts 63-character names and rejects 64 on create, rename and add-column", () => {
+    expect(() => compileCreateTable({ ...BASE_SPEC, table: at })).not.toThrow()
+    expect(() => compileCreateTable({ ...BASE_SPEC, table: over })).toThrow(
+      message,
+    )
+    const column = { ...BASE_SPEC.columns[1]!, name: over }
+    expect(() =>
+      compileCreateTable({ ...BASE_SPEC, columns: [column] }),
+    ).toThrow(message)
+    expect(() =>
+      compileRenameTable({ schema: "app", table: "notes", newName: over }),
+    ).toThrow(message)
+    expect(() =>
+      compileRenameColumn({
+        schema: "app",
+        table: "notes",
+        column: "title",
+        newName: over,
+      }),
+    ).toThrow(message)
+    expect(() =>
+      compileAddColumn({ schema: "app", table: "notes", column }),
+    ).toThrow(message)
+    expect(() =>
+      compileAddColumn({
+        schema: "app",
+        table: "notes",
+        column: { ...column, name: at },
+      }),
+    ).not.toThrow()
+  })
+})
