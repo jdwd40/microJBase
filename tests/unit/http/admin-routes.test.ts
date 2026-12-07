@@ -860,3 +860,210 @@ describe("mutating admin endpoints (V02-18)", () => {
     await app.close()
   })
 })
+
+describe("every mutation route forwards its typed command (#41)", () => {
+  const T = "/v1/admin/schema/tables/app/notes"
+  const C = `${T}/columns/title`
+  type Sink =
+    | "mutationCalls"
+    | "constraintCalls"
+    | "exposureCalls"
+    | "rlsCalls"
+    | "policyCalls"
+  const at = { schema: "app", table: "notes" }
+  const col = { ...at, column: "title" }
+  const spec = {
+    name: "body",
+    type: "text",
+    nullable: true,
+    default: { kind: "none" },
+  }
+  const routes: [string, Record<string, unknown>, Sink, string, object][] = [
+    [
+      "/v1/admin/schema/tables",
+      { ...at, columns: [spec] },
+      "mutationCalls",
+      "createTable",
+      { ...at, columns: [spec] },
+    ],
+    [
+      `${T}/rename`,
+      { new_name: "memos" },
+      "mutationCalls",
+      "renameTable",
+      { ...at, newName: "memos" },
+    ],
+    [
+      `${T}/drop`,
+      { confirm: "app.notes" },
+      "mutationCalls",
+      "dropTable",
+      { ...at, confirm: "app.notes" },
+    ],
+    [
+      `${T}/columns`,
+      { column: spec },
+      "mutationCalls",
+      "addColumn",
+      { ...at, column: spec },
+    ],
+    [
+      `${C}/rename`,
+      { new_name: "heading" },
+      "mutationCalls",
+      "renameColumn",
+      { ...col, newName: "heading" },
+    ],
+    [
+      `${C}/drop`,
+      { confirm: "app.notes.title" },
+      "mutationCalls",
+      "dropColumn",
+      { ...col, confirm: "app.notes.title" },
+    ],
+    [
+      `${C}/default`,
+      { default: { kind: "literal", value: "x" } },
+      "mutationCalls",
+      "setColumnDefault",
+      { ...col, default: { kind: "literal", value: "x" } },
+    ],
+    [`${C}/default/drop`, {}, "mutationCalls", "dropColumnDefault", col],
+    [`${C}/not-null`, {}, "mutationCalls", "setColumnNotNull", col],
+    [`${C}/nullable`, {}, "mutationCalls", "dropColumnNotNull", col],
+    [
+      `${C}/type`,
+      { to_type: "bigint" },
+      "mutationCalls",
+      "changeColumnType",
+      { ...col, toType: "bigint" },
+    ],
+    [
+      `${T}/indexes`,
+      { columns: ["title"] },
+      "constraintCalls",
+      "createIndex",
+      { ...at, columns: ["title"] },
+    ],
+    [
+      `${T}/indexes/notes_idx/drop`,
+      {},
+      "constraintCalls",
+      "dropIndex",
+      { ...at, name: "notes_idx" },
+    ],
+    [
+      `${T}/unique-constraints`,
+      { columns: ["title"], name: "notes_uq" },
+      "constraintCalls",
+      "addUniqueConstraint",
+      { ...at, columns: ["title"], name: "notes_uq" },
+    ],
+    [
+      `${T}/constraints/notes_uq/drop`,
+      {},
+      "constraintCalls",
+      "dropConstraint",
+      { ...at, name: "notes_uq" },
+    ],
+    [
+      `${T}/foreign-keys`,
+      {
+        columns: ["owner"],
+        references: { schema: "app", table: "people", columns: ["id"] },
+        on_update: "no_action",
+        on_delete: "cascade",
+      },
+      "constraintCalls",
+      "addForeignKey",
+      {
+        ...at,
+        columns: ["owner"],
+        references: { schema: "app", table: "people", columns: ["id"] },
+        onUpdate: "no_action",
+        onDelete: "cascade",
+      },
+    ],
+    [
+      "/v1/admin/schema/exposure",
+      { ...at, alias: "notes" },
+      "exposureCalls",
+      "expose",
+      { ...at, alias: "notes" },
+    ],
+    ["/v1/admin/schema/unexpose", at, "exposureCalls", "unexpose", at],
+    ["/v1/admin/schema/rls/enable", at, "rlsCalls", "enableRowSecurity", at],
+    [
+      "/v1/admin/schema/rls/disable",
+      { ...at, confirm: "app.notes" },
+      "rlsCalls",
+      "disableRowSecurity",
+      { ...at, confirm: "app.notes" },
+    ],
+    [
+      "/v1/admin/schema/policies",
+      { ...at, column: "user_id", template: "read" },
+      "policyCalls",
+      "createOwnershipPolicy",
+      { ...at, column: "user_id", template: "read" },
+    ],
+    [
+      "/v1/admin/schema/policies/remove",
+      { ...at, column: "user_id", template: "read" },
+      "policyCalls",
+      "removeOwnershipPolicy",
+      { ...at, column: "user_id", template: "read" },
+    ],
+  ]
+  const sinks: Sink[] = [
+    "mutationCalls",
+    "constraintCalls",
+    "exposureCalls",
+    "rlsCalls",
+    "policyCalls",
+  ]
+
+  it.each(routes)(
+    "POST %s calls the service with the mapped command",
+    async (url, payload, sink, name, input) => {
+      const services = fakeAdminServices()
+      const app = await buildAdminServer(services)
+      const response = await app.inject({
+        method: "POST",
+        url,
+        headers: { ...operatorAuth, "idempotency-key": "route-key-1" },
+        payload,
+      })
+      expect(response.statusCode, response.body).toBe(200)
+      expect(services[sink]).toEqual([
+        {
+          name,
+          input: {
+            idempotencyKey: "route-key-1",
+            actor: "http-operator",
+            ...input,
+          },
+        },
+      ])
+      await app.close()
+    },
+  )
+
+  it.each(routes)(
+    "POST %s rejects an unknown body field before calling any service",
+    async (url, payload) => {
+      const services = fakeAdminServices()
+      const app = await buildAdminServer(services)
+      const response = await app.inject({
+        method: "POST",
+        url,
+        headers: { ...operatorAuth, "idempotency-key": "route-key-2" },
+        payload: { ...payload, unexpected_field: true },
+      })
+      expect(response.statusCode).toBe(400)
+      expect(response.json().error.code).toBe("VALIDATION_ERROR")
+      for (const name of sinks) expect(services[name]).toEqual([])
+      await app.close()
+    },
+  )
+})
