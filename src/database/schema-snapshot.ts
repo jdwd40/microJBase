@@ -40,6 +40,7 @@ import type {
   TableRegistry,
 } from "../contracts/index.js"
 import { AppError, RESERVED_SCHEMA_NAMES } from "../core/index.js"
+import { assertSchemaAdminPrivileges, malformedState } from "./admin-checks.js"
 
 import { translatePoolError } from "./pool.js"
 import {
@@ -99,12 +100,24 @@ export function classifySchemaObject(
   return "operator"
 }
 
+/**
+ * Refuse internal schemas for operator commands. Case-insensitive, matching
+ * the compiler's assertManageableSchema: unquoted PostgreSQL identifiers fold
+ * to lowercase, so a lookalike such as PG_catalog names the same internal
+ * catalog the denylist names.
+ */
+export function assertOperatorSchema(schema: string): void {
+  if (classifySchemaObject(schema.toLowerCase()) !== "operator") {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Internal schemas cannot be modified",
+      400,
+    )
+  }
+}
+
 function malformedMigration(reason: string): AppError {
-  return new AppError(
-    "INTERNAL_ERROR",
-    `Malformed schema migration row: ${reason}`,
-    500,
-  )
+  return malformedState("schema migration row", reason)
 }
 
 function requireMigrationString(value: unknown, field: string): string {
@@ -169,19 +182,13 @@ export async function readMigrationHistory(
 export async function checkSchemaMigrationsReadAccess(
   client: pg.Client | pg.PoolClient,
 ): Promise<void> {
-  const result = await client.query<{ has: boolean }>(
-    "SELECT has_table_privilege(current_user, $1, $2) AS has",
-    ["microjbase.schema_migrations", "SELECT"],
-  )
-  const row = result.rows[0]
-  if (row === undefined || !row.has) {
-    throw new AppError(
-      "DATABASE_UNAVAILABLE",
-      "Schema-admin database role is missing required privilege SELECT on microjbase.schema_migrations",
-      503,
-      { object: "microjbase.schema_migrations", privilege: "SELECT" },
-    )
-  }
+  await assertSchemaAdminPrivileges(client, [
+    {
+      kind: "table",
+      name: "microjbase.schema_migrations",
+      privilege: "SELECT",
+    },
+  ])
 }
 
 /**

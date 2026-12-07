@@ -44,6 +44,10 @@ import type {
   SchemaCatalogueTable,
 } from "../contracts/index.js"
 import { ALIAS_PATTERN, AppError } from "../core/index.js"
+import {
+  assertSchemaAdminPrivileges,
+  type RequiredPrivilege,
+} from "./admin-checks.js"
 
 import {
   findExposureByAlias,
@@ -596,11 +600,7 @@ function verificationFromRecord(
 // than letting the first expose die mid-flight.
 // ---------------------------------------------------------------------------
 
-const REQUIRED_EXPOSURE_REGISTRY_PRIVILEGES: readonly {
-  kind: "table" | "sequence"
-  name: string
-  privilege: "SELECT" | "INSERT" | "UPDATE" | "USAGE"
-}[] = [
+const REQUIRED_EXPOSURE_REGISTRY_PRIVILEGES: readonly RequiredPrivilege[] = [
   { kind: "table", name: "microjbase.exposure_registry", privilege: "SELECT" },
   { kind: "table", name: "microjbase.exposure_registry", privilege: "INSERT" },
   { kind: "table", name: "microjbase.exposure_registry", privilege: "UPDATE" },
@@ -619,25 +619,10 @@ const REQUIRED_EXPOSURE_REGISTRY_PRIVILEGES: readonly {
 export async function checkExposureRegistryWriteAccess(
   client: pg.Client | pg.PoolClient,
 ): Promise<void> {
-  for (const required of REQUIRED_EXPOSURE_REGISTRY_PRIVILEGES) {
-    const functionName =
-      required.kind === "table"
-        ? "pg_catalog.has_table_privilege"
-        : "pg_catalog.has_sequence_privilege"
-    const result = await client.query<{ has: boolean }>(
-      `SELECT ${functionName}(current_user, $1, $2) AS has`,
-      [required.name, required.privilege],
-    )
-    const row = result.rows[0]
-    if (row === undefined || !row.has) {
-      throw new AppError(
-        "DATABASE_UNAVAILABLE",
-        `Schema-admin database role is missing required privilege ${required.privilege} on ${required.name}`,
-        503,
-        { object: required.name, privilege: required.privilege },
-      )
-    }
-  }
+  await assertSchemaAdminPrivileges(
+    client,
+    REQUIRED_EXPOSURE_REGISTRY_PRIVILEGES,
+  )
 }
 
 // ---------------------------------------------------------------------------

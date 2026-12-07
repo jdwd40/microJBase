@@ -35,6 +35,11 @@ import type pg from "pg"
 
 import type { JsonValue } from "../contracts/index.js"
 import { AppError } from "../core/index.js"
+import {
+  assertSchemaAdminPrivileges,
+  malformedState,
+  type RequiredPrivilege,
+} from "./admin-checks.js"
 
 import { translatePoolError } from "./pool.js"
 
@@ -217,11 +222,7 @@ function deepFreeze<T>(value: T): T {
 }
 
 function malformedRecord(reason: string): AppError {
-  return new AppError(
-    "INTERNAL_ERROR",
-    `Malformed schema operation record: ${reason}`,
-    500,
-  )
+  return malformedState("schema operation record", reason)
 }
 
 interface OperationRow {
@@ -564,11 +565,7 @@ export function createSchemaOperationLog(
 // role name is not known until the operator creates it). The composition
 // root probes these privileges at startup and fails with an operator-facing
 // message instead of letting the first operation die mid-flight.
-const REQUIRED_OPERATION_LOG_PRIVILEGES: readonly {
-  kind: "table" | "sequence"
-  name: string
-  privilege: string
-}[] = [
+const REQUIRED_OPERATION_LOG_PRIVILEGES: readonly RequiredPrivilege[] = [
   {
     kind: "table",
     name: "microjbase.schema_operations",
@@ -589,25 +586,7 @@ const REQUIRED_OPERATION_LOG_PRIVILEGES: readonly {
 export async function checkSchemaOperationLogWriteAccess(
   client: pg.Client | pg.PoolClient,
 ): Promise<void> {
-  for (const required of REQUIRED_OPERATION_LOG_PRIVILEGES) {
-    const functionName =
-      required.kind === "table"
-        ? "has_table_privilege"
-        : "has_sequence_privilege"
-    const result = await client.query<{ has: boolean }>(
-      `SELECT ${functionName}(current_user, $1, $2) AS has`,
-      [required.name, required.privilege],
-    )
-    const row = result.rows[0]
-    if (row === undefined || !row.has) {
-      throw new AppError(
-        "DATABASE_UNAVAILABLE",
-        `Schema-admin database role is missing required privilege ${required.privilege} on ${required.name}`,
-        503,
-        { object: required.name, privilege: required.privilege },
-      )
-    }
-  }
+  await assertSchemaAdminPrivileges(client, REQUIRED_OPERATION_LOG_PRIVILEGES)
 }
 
 /**
