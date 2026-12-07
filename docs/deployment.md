@@ -116,6 +116,7 @@ GRANT SELECT, INSERT, UPDATE ON microjbase.sessions TO microjbase_runtime;
 
 GRANT SELECT ON microjbase.exposure_registry, microjbase.exposure_registry_state TO microjbase_runtime;
 GRANT EXECUTE ON FUNCTION microjbase.import_exposure_registry(jsonb) TO microjbase_runtime;
+GRANT EXECUTE ON FUNCTION microjbase.purge_expired_sessions(integer) TO microjbase_runtime;
 
 GRANT USAGE ON SCHEMA public TO microjbase_runtime;
 
@@ -125,6 +126,10 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.todos TO microjbase_runtime;
 This mirrors the privilege model proven by the integration/E2E suites. Keep
 these rules in mind:
 
+- `purge_expired_sessions` lets the server delete expired and revoked
+  sessions and expired application tokens and codes (hourly, in bounded
+  batches). Without the grant the server still runs and logs one warning;
+  dead sessions then accumulate.
 - The runtime role must remain `NOSUPERUSER NOBYPASSRLS` — the application
   checks this at startup and refuses to run otherwise. Do not broaden the
   role to make something "work"; fix the missing grant instead.

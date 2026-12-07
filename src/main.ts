@@ -35,6 +35,7 @@ import {
   checkTableOwnershipAndRls,
   createAuthRepository,
   createPool,
+  createSessionPurger,
   createPostgresDataRepository,
   createSchemaAdminPool,
   createSchemaCatalogueReader,
@@ -310,9 +311,18 @@ export async function start(): Promise<StartedServer> {
       "Server listening",
     )
 
+    // Expired/revoked sessions and app credentials are deleted in bounded
+    // batches by an owner-run function (migration 0012).
+    const sessionPurger = createSessionPurger({
+      query: runtimeQuery,
+      logger: app.log,
+    })
+    sessionPurger.start()
+
     installShutdownHandlers([
       {
         close: async () => {
+          sessionPurger.stop()
           await app.close()
           await pool.close()
           if (adminPool) {

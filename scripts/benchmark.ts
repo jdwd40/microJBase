@@ -107,6 +107,7 @@ async function provisionDatabase(): Promise<void> {
       GRANT SELECT ON microjbase.exposure_registry TO ${BENCH_RUNTIME_ROLE};
       GRANT SELECT ON microjbase.exposure_registry_state TO ${BENCH_RUNTIME_ROLE};
       GRANT EXECUTE ON FUNCTION microjbase.import_exposure_registry(JSONB) TO ${BENCH_RUNTIME_ROLE};
+      GRANT EXECUTE ON FUNCTION microjbase.purge_expired_sessions(integer) TO ${BENCH_RUNTIME_ROLE};
     `)
   } finally {
     await benchmark.end()
