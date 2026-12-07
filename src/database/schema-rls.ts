@@ -60,7 +60,7 @@ import {
   createSchemaOperationLog,
   replayableRecord,
 } from "./schema-operation-log.js"
-import { classifySchemaObject } from "./schema-snapshot.js"
+import { assertOperatorSchema } from "./schema-snapshot.js"
 
 export interface RlsCommandBase {
   /** D-025 idempotency key; replay/conflict semantics enforced by the log. */
@@ -151,15 +151,6 @@ function notFound(message: string): AppError {
 
 function conflict(message: string): AppError {
   return new AppError("CONFLICT", message, 409)
-}
-
-function assertOperatorSchema(schema: string): void {
-  // Case-insensitive, matching the compiler's assertManageableSchema:
-  // unquoted PostgreSQL identifiers fold to lowercase, so a lookalike such
-  // as PG_catalog names the same internal catalog the denylist names.
-  if (classifySchemaObject(schema.toLowerCase()) !== "operator") {
-    throw validation("Internal schemas cannot be modified")
-  }
 }
 
 function isSimpleIdentifier(name: string): boolean {

@@ -34,6 +34,7 @@ import {
   IMPORT_IDENTIFIER_PATTERN,
   isReservedSchema,
 } from "../core/index.js"
+import { malformedState } from "./admin-checks.js"
 
 import { translatePoolError } from "./pool.js"
 import type { ExposedTableMapping } from "./table-registry.js"
@@ -107,11 +108,7 @@ interface EntryRow {
 }
 
 function malformed(reason: string): AppError {
-  return new AppError(
-    "INTERNAL_ERROR",
-    `Malformed exposure registry state: ${reason}`,
-    500,
-  )
+  return malformedState("exposure registry state", reason)
 }
 
 function requireNonEmptyString(value: unknown, field: string): string {
