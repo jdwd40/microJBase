@@ -375,14 +375,17 @@ describe("schema catalogue constraints and indexes (real PostgreSQL)", () => {
       expect(index.name).not.toBe("books_pkey")
     }
 
-    // The partial index on microjbase.sessions from migration 0002 is a
-    // standalone index and must appear; the sessions unique constraint and
-    // primary key must not appear as indexes.
+    // The standalone indexes on microjbase.sessions (the partial user index
+    // from 0002 and the expiry index from 0012) must appear; the sessions
+    // unique constraint and primary key must not appear as indexes.
     const sessions = findTable(findSchema(catalogue, "microjbase"), "sessions")
     expect(sessions.indexes.map((index) => index.name)).toEqual([
+      "idx_sessions_expires_at",
       "idx_sessions_user_id",
     ])
-    expect(sessions.indexes[0]).toMatchObject({
+    expect(
+      sessions.indexes.find((index) => index.name === "idx_sessions_user_id"),
+    ).toMatchObject({
       classification: "partial_index",
       hasPredicate: true,
       columns: ["user_id"],

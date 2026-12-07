@@ -236,3 +236,8 @@ export {
   type ColumnMetadata,
   type VerifiedTableMetadata,
 } from "./table-types.js"
+export {
+  createSessionPurger,
+  type SessionPurger,
+  type SessionPurgeLogger,
+} from "./session-purge.js"

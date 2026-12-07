@@ -37,6 +37,7 @@ export async function applyMigrationsAndGrants(
       GRANT SELECT ON microjbase.exposure_registry TO ${role};
       GRANT SELECT ON microjbase.exposure_registry_state TO ${role};
       GRANT EXECUTE ON FUNCTION microjbase.import_exposure_registry(JSONB) TO ${role};
+      GRANT EXECUTE ON FUNCTION microjbase.purge_expired_sessions(integer) TO ${role};
     `)
   })
 }

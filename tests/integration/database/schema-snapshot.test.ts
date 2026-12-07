@@ -51,6 +51,7 @@ const APPLIED_MIGRATIONS = [
   "0009_application_context.sql",
   "0010_scope_application_table.sql",
   "0011_shared_mode.sql",
+  "0012_purge_expired_sessions.sql",
 ] as const
 
 async function withAdminClient<T>(fn: (client: pg.Client) => Promise<T>) {
