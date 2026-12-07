@@ -16,6 +16,7 @@ if (!databaseUrl || !adminDatabaseUrl) {
 }
 
 const TABLE = "fingerprint_notes"
+const ROLE = "fingerprint_member_role"
 
 describe("readTableCatalogueFingerprint", () => {
   let pool: Pool
@@ -33,6 +34,8 @@ describe("readTableCatalogueFingerprint", () => {
     pool = createPool({ databaseUrl })
     await admin(`
       DROP TABLE IF EXISTS public.${TABLE};
+      DROP ROLE IF EXISTS ${ROLE};
+      CREATE ROLE ${ROLE} NOLOGIN;
       CREATE TABLE public.${TABLE} (id uuid PRIMARY KEY, title text);
       GRANT USAGE ON SCHEMA public TO microjbase_runtime;
       GRANT SELECT ON public.${TABLE} TO microjbase_runtime;
@@ -40,7 +43,9 @@ describe("readTableCatalogueFingerprint", () => {
   })
 
   afterAll(async () => {
-    await admin(`DROP TABLE IF EXISTS public.${TABLE}`)
+    await admin(
+      `DROP TABLE IF EXISTS public.${TABLE}; DROP ROLE IF EXISTS ${ROLE}`,
+    )
     await pool.close()
   })
 
@@ -92,6 +97,36 @@ describe("readTableCatalogueFingerprint", () => {
       "a column type changes",
       `ALTER TABLE public.${TABLE} ALTER COLUMN body TYPE varchar(20)`,
     ],
+    // Loosening direction (#92): what a stale cache entry would hide.
+    [
+      "FORCE RLS is enabled",
+      `ALTER TABLE public.${TABLE} FORCE ROW LEVEL SECURITY`,
+    ],
+    [
+      "FORCE RLS is disabled",
+      `ALTER TABLE public.${TABLE} NO FORCE ROW LEVEL SECURITY`,
+    ],
+    [
+      "RLS is disabled",
+      `ALTER TABLE public.${TABLE} DISABLE ROW LEVEL SECURITY`,
+    ],
+    ["a policy is dropped", `DROP POLICY fp_all ON public.${TABLE}`],
+    [
+      "a column grant is revoked",
+      `REVOKE UPDATE (title) ON public.${TABLE} FROM microjbase_runtime`,
+    ],
+    [
+      "a table grant is revoked",
+      `REVOKE INSERT ON public.${TABLE} FROM microjbase_runtime`,
+    ],
+    [
+      "a default is dropped",
+      `ALTER TABLE public.${TABLE} ALTER COLUMN title DROP DEFAULT`,
+    ],
+    ["an index is dropped", `DROP INDEX public.fp_title_idx`],
+    ["a column is dropped", `ALTER TABLE public.${TABLE} DROP COLUMN body`],
+    ["a role membership is granted", `GRANT ${ROLE} TO microjbase_runtime`],
+    ["a role membership is revoked", `REVOKE ${ROLE} FROM microjbase_runtime`],
   ])("changes when %s", async (_label, sql) => {
     const before = await read()
     await admin(sql)
