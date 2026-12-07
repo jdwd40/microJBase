@@ -27,7 +27,6 @@ import {
   assertSchemaAdminSessionDistinct,
   checkApplicablePolicies,
   checkRuntimeRoleSafety,
-  checkRuntimeTablePrivileges,
   checkSchemaAdminRoleSafety,
   checkSchemaMigrationsReadAccess,
   checkSchemaOperationLogWriteAccess,
@@ -457,7 +456,9 @@ async function assertExposedTableSafety(
   const client = await pool.connect()
   try {
     await checkTableOwnershipAndRls(client, tables)
-    await checkRuntimeTablePrivileges(client, tables)
+    // Runtime privileges are enforced by buildTableRegistry, per column
+    // (a table exposed through column grants alone has no table-level
+    // SELECT), so there is no separate table-level privilege assertion here.
     await checkApplicablePolicies(client, tables)
   } finally {
     client.release()
