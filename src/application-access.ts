@@ -145,16 +145,23 @@ export function createApplicationAccess(
       if (!challenge) throw denied()
       const proof = credential(app, bearer)
       const next = generateSessionToken()
-      return runner.withTransaction(async ({ query }) => {
+      // A refused redeem returns false instead of raising, and the
+      // transaction still commits: redeem_application_code deletes a matched
+      // code before attempting the exchange, and that delete must stick even
+      // when the exchange is refused (revoked session, lost membership), or
+      // the one-time code would stay usable until it expires. A false result
+      // writes nothing else.
+      const ok = await runner.withTransaction(async ({ query }) => {
         const result = await query(
           redeem
             ? "SELECT microjbase.redeem_application_code($1,$2,$3,$4,$5) AS ok"
             : "SELECT microjbase.issue_application_code($1,$2,$3,$4,$5) AS ok",
           [app, proof, next.tokenHash, callback, challenge],
         )
-        if (result.rows[0]?.ok !== true) throw denied()
-        return next.rawToken
+        return result.rows[0]?.ok === true
       })
+      if (!ok) throw denied()
+      return next.rawToken
     },
     async setMember(app, bearer, user, grant) {
       const proof = credential(app, bearer)
