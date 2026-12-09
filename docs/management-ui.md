@@ -99,7 +99,8 @@ every transition and the loading spinner.
   only the wordmark shows.
 - **Breadcrumb:** detail and form views show a trail under the bar, e.g.
   `Schemas › public › todos › Add column`, built from the hash routes; the
-  table crumb returns to the table detail.
+  table crumb returns to the table detail (forms also keep their "← Back"
+  link as the first control after the heading).
 - **Small screens:** at 44rem and below the nav wraps under the wordmark and
   data tables reflow into stacked label/value rows instead of scrolling
   sideways; the layout is checked at 360px.
@@ -114,8 +115,26 @@ every transition and the loading spinner.
   objects. Each indicator carries its full meaning as text for assistive
   technology, so state is never conveyed by colour alone. Internal objects
   are never presented as manageable. The whole row opens the table detail.
-- Table detail: owner, kind, classification, exposure, row-security state,
-  and the columns, constraints, and standalone indexes from the snapshot.
+- Table detail, identity first: the monospace `schema.table` heading, the
+  state strip, and owner / kind / classification / exposure / row security
+  / column count as muted meta; then Columns, Constraints, and Indexes; and
+  only then **Actions**. Safe actions are grouped (Structure, Row security,
+  Exposure, Indexes and constraints), each group with one bordered lead
+  button and quiet text buttons for the rest; on an exposed table an info
+  callout at the top explains why only unexpose and index/constraint work
+  is offered. Destructive table commands (drop table, disable row security)
+  sit apart in a red-bordered **Danger zone** at the bottom, each with a
+  one-line consequence. Per-column actions collapse into a native
+  `<details>` row menu ("Actions ▾", keyboard-operable with no script);
+  indexes and manageable constraints get a single compact Drop button.
+- Mutation forms: a focused panel with a two-step indicator, **1 Preview
+  (dry run) → 2 Apply**. While Apply is locked, a reason sits under the
+  buttons (and is the button's `aria-describedby`): "run a dry run first",
+  or "values changed since the preview". The idempotency key is a small
+  read-only monospace chip; the typed confirmation of a destructive command
+  is a danger callout showing the exact value in monospace. Preview,
+  success, and error banners have a left accent bar and a glyph, and the
+  success banner names the command ("Add column (`schema.column.add`)").
 - History: the durable operation log, newest first, with pagination. Each
   row leads with a human label for the command ("Add column"), with the raw
   `command_type` and the idempotency key (truncated on screen; the full value

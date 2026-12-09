@@ -337,6 +337,8 @@ test("destructive flows require the exact confirmation", async ({ page }) => {
     has: page.getByRole("heading", { name: "Columns" }),
   })
   const bodyRow = columns.getByRole("row", { name: /^body / })
+  // Per-column actions live in a native <details> row menu; open it first.
+  await bodyRow.locator("summary").click()
   await bodyRow.getByRole("button", { name: "Drop body", exact: true }).click()
   await expect(page.locator("#mutation-heading")).toHaveText("Drop column body")
   await expect(page.getByText(/Exact value:/)).toContainText(

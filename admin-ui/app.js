@@ -7,6 +7,7 @@
 
 import { createAdminClient } from "./api.js"
 import {
+  APPLY_REASONS,
   mutationCrumbs,
   renderBreadcrumb,
   renderColumnRow,
@@ -86,8 +87,9 @@ function scheduleRetry(seconds, retry) {
   }, delay)
 }
 
-function setView(html, headingText, announcement) {
+function setView(html, headingText, announcement, monoHeading = false) {
   dom.heading.textContent = headingText
+  dom.heading.classList.toggle("view-heading-mono", monoHeading)
   dom.content.innerHTML = html
   announce(announcement ?? headingText)
   dom.heading.focus()
@@ -268,7 +270,7 @@ async function loadTableDetail(schema, table, banner = null) {
     }
     tableCache.set(cacheKey, model)
   }
-  setView(renderTableDetail(model), heading)
+  setView(renderTableDetail(model), heading, undefined, true)
   if (banner !== null) {
     showBanner(banner)
   }
@@ -371,7 +373,11 @@ function setMutationButtonsDisabled(disabled) {
   }
 }
 
-function setApplyEnabled(enabled) {
+/**
+ * Arm or lock the apply button, and keep the step indicator and the visible
+ * lock reason (the button's aria-describedby) in step with it.
+ */
+function setApplyEnabled(enabled, reason) {
   const form = mutationFormElement()
   if (form === null) {
     return
@@ -379,6 +385,11 @@ function setApplyEnabled(enabled) {
   const apply = form.querySelector('button[data-mode="apply"]')
   if (apply !== null) {
     apply.disabled = !enabled
+  }
+  form.dataset.step = enabled ? "apply" : "preview"
+  const text = form.querySelector('[data-role="apply-reason"]')
+  if (text !== null) {
+    text.textContent = APPLY_REASONS[reason]
   }
 }
 
@@ -500,7 +511,7 @@ function openMutation(specId, source) {
 /** After a successful dry run: show the preview and arm the apply button. */
 function presentDryRun(spec, ctx, key, input, fingerprint) {
   formState.fingerprint = fingerprint
-  setApplyEnabled(true)
+  setApplyEnabled(true, "ready")
   const feedback = mutationFeedbackSlot()
   if (feedback !== null) {
     feedback.innerHTML = renderMutationPreview(spec.summarize(input, ctx), key)
@@ -663,8 +674,6 @@ function bindEvents() {
       const schema = control.getAttribute("data-schema")
       const table = control.getAttribute("data-table")
       window.location.hash = `#table/${encodeURIComponent(schema)}/${encodeURIComponent(table)}`
-    } else if (action === "back-to-schemas") {
-      window.location.hash = "#schemas"
     } else if (action === "retry") {
       navigate()
     } else if (action === "history-prev") {
@@ -746,7 +755,7 @@ function revalidateFingerprint() {
     const fingerprint = commandFingerprint(state.spec, values, state.ctx)
     if (fingerprint !== state.fingerprint) {
       state.fingerprint = null
-      setApplyEnabled(false)
+      setApplyEnabled(false, "stale")
       clearFormFeedback()
     }
   }
