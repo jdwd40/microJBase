@@ -210,3 +210,133 @@ describe("render.renderHistory", () => {
     expect(html).not.toContain('data-action="history-next" disabled')
   })
 })
+
+describe("render.renderStateStrip", () => {
+  const base = {
+    schema: "app",
+    name: "t",
+    kind: "regular",
+    classification: "operator",
+    exposed: false,
+    alias: null,
+    rlsEnabled: false,
+    rlsForced: false,
+    columnCount: 1,
+  }
+
+  it("gives every state a distinct class and a full text equivalent", () => {
+    const off = render.renderStateStrip(base)
+    expect(off).toContain("ind-api is-off")
+    expect(off).toContain("Not exposed")
+    expect(off).toContain("ind-rls is-off")
+    expect(off).toContain("RLS off")
+    expect(off).not.toContain("Internal object")
+
+    const on = render.renderStateStrip({ ...base, rlsEnabled: true })
+    expect(on).toContain("ind-rls is-on")
+    expect(on).toContain("RLS on")
+
+    const forced = render.renderStateStrip({
+      ...base,
+      rlsEnabled: true,
+      rlsForced: true,
+      exposed: true,
+      alias: "things",
+      classification: "internal",
+    })
+    expect(forced).toContain("ind-rls is-forced")
+    expect(forced).toContain("RLS forced")
+    expect(forced).toContain("ind-api is-on")
+    expect(forced).toContain('title="Exposed as things"')
+    expect(forced).toContain("Internal object")
+  })
+
+  it("escapes a hostile exposure alias", () => {
+    const html = render.renderStateStrip({
+      ...base,
+      exposed: true,
+      alias: '"><img onerror=x>',
+    })
+    expect(html).not.toContain("<img onerror=x>")
+    expect(html).toContain("&quot;&gt;&lt;img onerror=x&gt;")
+  })
+})
+
+describe("render.renderBreadcrumb", () => {
+  it("renders nothing for top-level views", () => {
+    expect(render.renderBreadcrumb([])).toBe("")
+    expect(render.renderBreadcrumb([{ label: "Schemas" }])).toBe("")
+  })
+
+  it("links ancestors and marks the current page", () => {
+    const html = render.renderBreadcrumb(render.tableCrumbs("app", "todos"))
+    expect(html).toContain('<a class="crumb-link" href="#schemas">Schemas</a>')
+    expect(html).toContain(">app<")
+    expect(html).toContain('aria-current="page">todos<')
+  })
+
+  it("names an open form after its spec and links back to the table", () => {
+    const spec = viewModels.mutationSpec("column.add")
+    const html = render.renderBreadcrumb(
+      render.mutationCrumbs(spec, { schema: "my app", table: "t/1" }),
+    )
+    expect(html).toContain('href="#table/my%20app/t%2F1"')
+    expect(html).toContain('aria-current="page">Add column<')
+
+    const create = render.renderBreadcrumb(
+      render.mutationCrumbs(viewModels.mutationSpec("table.create"), {
+        schema: "app",
+      }),
+    )
+    expect(create).toContain('aria-current="page">Create table<')
+    expect(create).not.toContain("#table/")
+  })
+
+  it("escapes hostile catalogue names in the trail", () => {
+    const html = render.renderBreadcrumb(
+      render.tableCrumbs("<script>", '"><img onerror=x>'),
+    )
+    expect(html).not.toContain("<script>")
+    expect(html).not.toContain("<img onerror=x>")
+    expect(html).toContain("&lt;script&gt;")
+  })
+})
+
+describe("render.renderHistory labels", () => {
+  it("leads with a human label, keeps the raw type and full key as text", () => {
+    const view = viewModels.historyViewModel(fixtureHistoryEnvelope)
+    const html = render.renderHistory(view)
+    expect(html).toContain('<span class="cmd-label">Create table</span>')
+    expect(html).toContain('<code class="cmd-type">schema.table.create</code>')
+    const key = fixtureHistoryEnvelope.data[0]!.idempotency_key
+    expect(html).toContain(`title="${key}"`)
+    expect(html).toContain(`</span>${key}</span>`)
+  })
+
+  it("styles errors with the error badge, not the internal-object badge", () => {
+    const view = viewModels.historyViewModel(fixtureHistoryEnvelope)
+    const html = render.renderHistory(view)
+    expect(html).toContain('<span class="badge badge-error">CONFLICT</span>')
+    expect(html).not.toContain("badge-internal")
+    expect(html).toContain("status status-failed")
+    expect(html).toContain("status status-succeeded")
+  })
+
+  it("falls back to the raw type for commands without a workflow", () => {
+    const html = render.renderHistory(
+      viewModels.historyViewModel({
+        data: [
+          {
+            ...fixtureHistoryEnvelope.data[0]!,
+            command_type: "<b>custom.thing</b>",
+          },
+        ],
+        meta: { limit: 50, offset: 0 },
+      }),
+    )
+    expect(html).toContain(
+      '<span class="cmd-label mono">&lt;b&gt;custom.thing&lt;/b&gt;</span>',
+    )
+    expect(html).not.toContain("<b>custom.thing</b>")
+  })
+})

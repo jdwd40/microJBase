@@ -81,14 +81,46 @@ note that structural, RLS, and policy changes need an unexpose first; the
 managed `id` column and never-manageable constraints (primary key, check,
 exclusion) get no buttons.
 
+## Layout ("quiet console")
+
+The visual design is monochrome with one accent colour (primary actions,
+links, the current nav item); success, warning, and danger colours appear
+only where they carry state. Every colour, type size, spacing step, and the
+single corner radius are custom properties on `:root` in `styles.css`, with
+a dark palette under `prefers-color-scheme: dark`; all text pairs meet WCAG
+AA in both themes. Identifiers (schema, table, column, and type names,
+command types, idempotency keys) use the system monospace stack, prose the
+system UI stack; no web fonts or images are loaded (the CSP forbids both),
+so glyphs are CSS shapes or inline SVG. `prefers-reduced-motion` disables
+every transition and the loading spinner.
+
+- **Top bar:** wordmark, the Schemas · History nav (current item underlined
+  and `aria-current="page"`), a connection dot, and Sign out. Before sign-in
+  only the wordmark shows.
+- **Breadcrumb:** detail and form views show a trail under the bar, e.g.
+  `Schemas › public › todos › Add column`, built from the hash routes; the
+  table crumb returns to the table detail.
+- **Small screens:** at 44rem and below the nav wraps under the wordmark and
+  data tables reflow into stacked label/value rows instead of scrolling
+  sideways; the layout is checked at 360px.
+
 ## Views and states
 
 - Schema overview: every non-system schema with classification, and per
-  table its kind, exposure (exposed alias or not), RLS state, and column
-  count; internal objects are badged and never presented as manageable.
+  table its kind, column count, and a compact **state strip** of three
+  fixed-width indicators — `API` (exposed to the data API; the alias is in
+  the tooltip and the accessible text), `RLS` (hollow ring = off, filled dot
+  = on, filled dot with an outer ring = forced), and a lock for internal
+  objects. Each indicator carries its full meaning as text for assistive
+  technology, so state is never conveyed by colour alone. Internal objects
+  are never presented as manageable. The whole row opens the table detail.
 - Table detail: owner, kind, classification, exposure, row-security state,
   and the columns, constraints, and standalone indexes from the snapshot.
-- History: the durable operation log, newest first, with pagination.
+- History: the durable operation log, newest first, with pagination. Each
+  row leads with a human label for the command ("Add column"), with the raw
+  `command_type` and the idempotency key (truncated on screen; the full value
+  is in the tooltip and the accessible text) underneath; status is a dot plus
+  a word, and an error code gets its own danger badge.
 - States: loading, empty (no schemas / empty schema / no history), error
   with retry, 401 (re-authentication), and 429 with a `Retry-After`
   countdown that re-fetches automatically.
