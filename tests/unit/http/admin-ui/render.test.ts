@@ -138,7 +138,9 @@ describe("render.renderTableDetail", () => {
     expect(html).toContain('id="table-constraints-heading"')
     expect(html).toContain('id="table-indexes-heading"')
     expect(html).toContain("todos_owner_fkey")
-    expect(html).toContain("References app.users (id)")
+    expect(html).toContain(
+      'References <span class="mono">app.users (id)</span>',
+    )
     expect(html).toContain("CASCADE")
     expect(html).toContain("todos_expr_idx")
     expect(html).toContain("expression")
@@ -338,5 +340,117 @@ describe("render.renderHistory labels", () => {
       '<span class="cmd-label mono">&lt;b&gt;custom.thing&lt;/b&gt;</span>',
     )
     expect(html).not.toContain("<b>custom.thing</b>")
+  })
+})
+
+describe("table detail layout (identity first, danger zone last)", () => {
+  const exposedTable = fixtureSnapshot.schemas[0]!.tables[0]!
+  const unexposed = viewModels.tableDetailModel({
+    ...exposedTable,
+    exposure: { exposed: false, alias: null },
+  })
+
+  it("shows the table identity and columns before any action", () => {
+    const html = render.renderTableDetail(unexposed)
+    const order = [
+      'id="table-summary-heading"',
+      'id="table-columns-heading"',
+      'id="table-constraints-heading"',
+      'id="table-indexes-heading"',
+      'id="table-actions-heading"',
+      'id="table-danger-heading"',
+    ].map((marker) => html.indexOf(marker))
+    expect(order.every((position) => position >= 0)).toBe(true)
+    expect([...order].sort((a, b) => a - b)).toEqual(order)
+    expect(html).toContain('class="state-strip"')
+  })
+
+  it("separates destructive table commands into the danger zone", () => {
+    const html = render.renderTableActions(unexposed)
+    const [safe, danger] = html.split('id="table-danger-heading"')
+    expect(safe).not.toContain("data-dangerous")
+    expect(safe).not.toContain('data-spec="table.drop"')
+    expect(safe).not.toContain('data-spec="rls.disable"')
+    expect(safe).toContain("Add column")
+    expect(danger).toContain('data-spec="table.drop"')
+    expect(danger).toContain('data-spec="rls.disable"')
+    expect(danger).toContain("cannot be undone")
+
+    const rlsOff = render.renderTableActions({
+      ...unexposed,
+      rlsEnabled: false,
+      rlsForced: false,
+    })
+    expect(rlsOff).toContain('data-spec="rls.enable"')
+    expect(rlsOff).not.toContain('data-spec="rls.disable"')
+    expect(rlsOff).toContain('data-spec="table.drop"')
+  })
+
+  it("renders no danger zone for exposed tables and an info callout instead", () => {
+    const html = render.renderTableActions(
+      viewModels.tableDetailModel(exposedTable),
+    )
+    expect(html).not.toContain("table-danger-heading")
+    expect(html).not.toContain("data-dangerous")
+    expect(html).toContain("callout callout-info")
+  })
+
+  it("collapses column actions into a labelled, escaped native row menu", () => {
+    const column = unexposed.columns.find(
+      (c: { name: string }) => c.name === "title<script>",
+    )!
+    const html = render.renderColumnActions(unexposed, column)
+    expect(html.startsWith('<details class="row-menu"><summary>')).toBe(true)
+    expect(html).toContain(
+      '<span class="visually-hidden"> for title&lt;script&gt;</span>',
+    )
+    expect(html).toContain('class="menu-item"')
+    expect(html).toContain("Drop title&lt;script&gt;")
+    expect(html).not.toContain("<script>")
+  })
+})
+
+describe("mutation form workflow chrome", () => {
+  const ctx = { schema: "app", table: "todos", column: "title" }
+
+  it("renders the two-step indicator and the initial apply lock reason", () => {
+    const spec = viewModels.mutationSpec("column.rename")
+    const html = render.renderMutationForm(
+      spec,
+      ctx,
+      spec.initialValues(ctx),
+      "ui-k",
+    )
+    expect(html).toContain('data-step="preview"')
+    expect(html).toContain("Preview (dry run)")
+    expect(html).toContain('aria-describedby="apply-hint"')
+    expect(html).toContain('id="apply-hint"')
+    expect(html).toContain(render.APPLY_REASONS.initial)
+    expect(html).not.toContain("callout-danger")
+  })
+
+  it("styles the typed confirmation as a danger callout", () => {
+    const spec = viewModels.mutationSpec("column.drop")
+    const html = render.renderMutationForm(
+      spec,
+      ctx,
+      spec.initialValues(ctx),
+      "ui-k",
+    )
+    expect(html).toContain("callout callout-danger confirm-field")
+    expect(html).toContain("<code>app.todos.title</code>")
+  })
+
+  it("names the applied command with its label and raw type", () => {
+    const html = render.renderMutationResult(
+      {
+        command_type: "schema.column.add",
+        status: "succeeded",
+        idempotency_key: "k",
+        result: null,
+      },
+      false,
+    )
+    expect(html).toContain("Add column (<code>schema.column.add</code>)")
   })
 })

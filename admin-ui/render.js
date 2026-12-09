@@ -260,38 +260,58 @@ export function renderSchemaList(summary) {
   return sections.join("")
 }
 
-function definitionTerm(label) {
-  return `<dt>${escapeHtml(label)}</dt>`
+function metaItem(label, value, mono = false) {
+  const cls = mono ? ' class="mono"' : ""
+  return `<div><dt>${escapeHtml(label)}</dt><dd${cls}>${escapeHtml(value)}</dd></div>`
 }
 
-function definitionDescription(value) {
-  return `<dd>${escapeHtml(value)}</dd>`
+function cell(label, content, cls = "") {
+  const classAttr = cls === "" ? "" : ` class="${cls}"`
+  return `<td data-label="${escapeHtml(label)}"${classAttr}>${content}</td>`
 }
 
+function columnFlags(column) {
+  const flags = []
+  if (column.generated !== "none") {
+    flags.push(
+      `<span class="badge">Generated (${escapeHtml(humanize(column.generated))})</span>`,
+    )
+  }
+  if (column.identity !== "none") {
+    flags.push(
+      `<span class="badge">Identity (${escapeHtml(humanize(column.identity))})</span>`,
+    )
+  }
+  return flags.length === 0 ? '<span class="muted">—</span>' : flags.join("")
+}
+
+/**
+ * Table detail, identity first: the state strip and meta, then columns,
+ * constraints, and indexes, and only then the actions and the danger zone.
+ */
 export function renderTableDetail(table) {
   const showColumnActions =
     table.classification === "operator" && !table.exposed
   const columnRows =
     table.columns.length === 0
-      ? `<tr><td colspan="${showColumnActions ? 6 : 5}">This table has no reported columns.</td></tr>`
+      ? `<tr><td colspan="${showColumnActions ? 6 : 5}" class="empty-row">This table has no reported columns.</td></tr>`
       : table.columns
           .map((column) => {
+            const actions = showColumnActions
+              ? cell(
+                  "Actions",
+                  renderColumnActions(table, column),
+                  "row-actions-cell",
+                )
+              : ""
             return `
               <tr>
-                <td>${escapeHtml(column.name)}</td>
-                <td>${escapeHtml(column.renderedType)}</td>
-                <td>${column.nullable ? "Nullable" : "Not null"}</td>
-                <td>${
-                  column.defaultExpression === null
-                    ? "—"
-                    : escapeHtml(column.defaultExpression)
-                }</td>
-                <td>
-                  ${column.generated === "none" ? "" : `<span class="badge">Generated (${escapeHtml(humanize(column.generated))})</span>`}
-                  ${column.identity === "none" ? "" : `<span class="badge">Identity (${escapeHtml(humanize(column.identity))})</span>`}
-                  ${column.generated === "none" && column.identity === "none" ? '<span class="badge badge-muted">—</span>' : ""}
-                </td>
-                <td>${showColumnActions ? renderColumnActions(table, column) : ""}</td>
+                ${cell("Name", escapeHtml(column.name), "mono strong")}
+                ${cell("Type", escapeHtml(column.renderedType), "mono")}
+                ${cell("Nullability", column.nullable ? "Nullable" : '<span class="muted">Not null</span>')}
+                ${cell("Default", column.defaultExpression === null ? '<span class="muted">—</span>' : escapeHtml(column.defaultExpression), "mono default-expr")}
+                ${cell("Generated / identity", columnFlags(column))}
+                ${actions}
               </tr>
             `
           })
@@ -299,21 +319,21 @@ export function renderTableDetail(table) {
 
   const constraintRows =
     table.constraints.length === 0
-      ? '<tr><td colspan="4">No constraints reported on this table.</td></tr>'
+      ? '<tr><td colspan="4" class="empty-row">No constraints reported on this table.</td></tr>'
       : table.constraints
           .map((constraint) => {
             const reference =
               constraint.references === null
                 ? ""
-                : `<span class="badge">References ${escapeHtml(
+                : `<span class="reference">References <span class="mono">${escapeHtml(
                     `${constraint.references.schema}.${constraint.references.table} (${formatColumnList(constraint.references.columns)})`,
-                  )} · ${escapeHtml(humanize(constraint.onUpdate))} / ${escapeHtml(humanize(constraint.onDelete))}</span>`
+                  )}</span> · ${escapeHtml(humanize(constraint.onUpdate))} / ${escapeHtml(humanize(constraint.onDelete))}</span>`
             return `
               <tr>
-                <td>${escapeHtml(constraint.name)}</td>
-                <td>${escapeHtml(humanize(constraint.classification))}</td>
-                <td>${escapeHtml(formatColumnList(constraint.columns))} ${reference}</td>
-                <td>${renderConstraintActions(table, constraint)}</td>
+                ${cell("Name", escapeHtml(constraint.name), "mono strong")}
+                ${cell("Kind", escapeHtml(humanize(constraint.classification)))}
+                ${cell("Columns / reference", `<span class="mono">${escapeHtml(formatColumnList(constraint.columns))}</span> ${reference}`)}
+                ${cell("Actions", renderConstraintActions(table, constraint), "row-actions-cell")}
               </tr>
             `
           })
@@ -321,7 +341,7 @@ export function renderTableDetail(table) {
 
   const indexRows =
     table.indexes.length === 0
-      ? '<tr><td colspan="5">No standalone indexes reported on this table.</td></tr>'
+      ? '<tr><td colspan="5" class="empty-row">No standalone indexes reported on this table.</td></tr>'
       : table.indexes
           .map((index) => {
             const flags = [
@@ -333,33 +353,37 @@ export function renderTableDetail(table) {
               .join(", ")
             return `
               <tr>
-                <td>${escapeHtml(index.name)}</td>
-                <td>${escapeHtml(formatColumnList(index.columns))}</td>
-                <td>${escapeHtml(flags === "" ? "—" : flags)}</td>
-                <td>${escapeHtml(humanize(index.classification))}</td>
-                <td>${renderIndexActions(table, index)}</td>
+                ${cell("Name", escapeHtml(index.name), "mono strong")}
+                ${cell("Columns", escapeHtml(formatColumnList(index.columns)), "mono")}
+                ${cell("Flags", escapeHtml(flags === "" ? "—" : flags))}
+                ${cell("Classification", escapeHtml(humanize(index.classification)))}
+                ${cell("Actions", renderIndexActions(table, index), "row-actions-cell")}
               </tr>
             `
           })
           .join("")
 
+  const rowSecurity = table.rlsEnabled
+    ? table.rlsForced
+      ? "Enabled, forced"
+      : "Enabled"
+    : "Disabled"
   return `
-    <a href="#schemas" class="back-link" data-action="back-to-schemas">&larr; Back to schemas</a>
-    ${renderTableActions(table)}
-    <section class="panel" aria-labelledby="table-summary-heading">
-      <h2 id="table-summary-heading">${escapeHtml(table.fullName)}</h2>
-      <dl class="summary-list">
-        ${definitionTerm("Owner")}${definitionDescription(table.owner)}
-        ${definitionTerm("Kind")}${definitionDescription(humanize(table.kind))}
-        ${definitionTerm("Classification")}${definitionDescription(humanize(table.classification))}
-        ${definitionTerm("Exposure")}${definitionDescription(table.exposed ? `Exposed as ${table.alias ?? "?"}` : "Not exposed")}
-        ${definitionTerm("Row security")}${definitionDescription(table.rlsEnabled ? (table.rlsForced ? "Enabled, forced" : "Enabled") : "Disabled")}
-        ${definitionTerm("Columns")}${definitionDescription(String(table.columns.length))}
+    <section class="panel table-summary" aria-labelledby="table-summary-heading">
+      <h2 id="table-summary-heading" class="visually-hidden">${escapeHtml(table.fullName)}</h2>
+      <p class="summary-state">${renderStateStrip(table)}</p>
+      <dl class="meta-list">
+        ${metaItem("Owner", table.owner, true)}
+        ${metaItem("Kind", humanize(table.kind))}
+        ${metaItem("Classification", humanize(table.classification))}
+        ${metaItem("Exposure", table.exposed ? `Exposed as ${table.alias ?? "?"}` : "Not exposed")}
+        ${metaItem("Row security", rowSecurity)}
+        ${metaItem("Columns", String(table.columns.length))}
       </dl>
     </section>
     <section class="panel" aria-labelledby="table-columns-heading">
       <h2 id="table-columns-heading">Columns</h2>
-      <table class="table-list">
+      <table class="table-list table-cards">
         <thead>
           <tr>
             <th scope="col">Name</th>
@@ -367,7 +391,7 @@ export function renderTableDetail(table) {
             <th scope="col">Nullability</th>
             <th scope="col">Default</th>
             <th scope="col">Generated / identity</th>
-            ${showColumnActions ? '<th scope="col">Actions</th>' : ""}
+            ${showColumnActions ? '<th scope="col" class="col-actions"><span class="visually-hidden">Actions</span></th>' : ""}
           </tr>
         </thead>
         <tbody>${columnRows}</tbody>
@@ -375,13 +399,13 @@ export function renderTableDetail(table) {
     </section>
     <section class="panel" aria-labelledby="table-constraints-heading">
       <h2 id="table-constraints-heading">Constraints</h2>
-      <table class="table-list">
+      <table class="table-list table-cards">
         <thead>
           <tr>
             <th scope="col">Name</th>
             <th scope="col">Kind</th>
             <th scope="col">Columns / reference</th>
-            <th scope="col">Actions</th>
+            <th scope="col" class="col-actions"><span class="visually-hidden">Actions</span></th>
           </tr>
         </thead>
         <tbody>${constraintRows}</tbody>
@@ -389,19 +413,20 @@ export function renderTableDetail(table) {
     </section>
     <section class="panel" aria-labelledby="table-indexes-heading">
       <h2 id="table-indexes-heading">Indexes</h2>
-      <table class="table-list">
+      <table class="table-list table-cards">
         <thead>
           <tr>
             <th scope="col">Name</th>
             <th scope="col">Columns</th>
             <th scope="col">Flags</th>
             <th scope="col">Classification</th>
-            <th scope="col">Actions</th>
+            <th scope="col" class="col-actions"><span class="visually-hidden">Actions</span></th>
           </tr>
         </thead>
         <tbody>${indexRows}</tbody>
       </table>
     </section>
+    ${renderTableActions(table)}
   `
 }
 
@@ -478,7 +503,13 @@ export function renderHistory(view) {
 // generic typed form renderer driven by the specs in view-models.js.
 // ---------------------------------------------------------------------------
 
-function mutationButton(spec, label, ctx, extraAttrs = "") {
+function mutationButton(
+  spec,
+  label,
+  ctx,
+  extraAttrs = "",
+  className = "button button-secondary",
+) {
   const parts = [
     `data-action="mutation-open"`,
     `data-spec="${escapeHtml(spec)}"`,
@@ -493,13 +524,45 @@ function mutationButton(spec, label, ctx, extraAttrs = "") {
   if (ctx.name !== undefined) {
     parts.push(`data-name="${escapeHtml(ctx.name)}"`)
   }
-  return `<button type="button" class="button button-secondary" ${parts.join(" ")}${extraAttrs}>${escapeHtml(label)}</button>`
+  return `<button type="button" class="${className}" ${parts.join(" ")}${extraAttrs}>${escapeHtml(label)}</button>`
+}
+
+const DANGEROUS = ' data-dangerous="true"'
+
+/**
+ * One action group: the first action is the group's bordered button, the
+ * rest are quiet text buttons, so each group has a single visual lead.
+ */
+function actionGroup(title, actions, base) {
+  const buttons = actions
+    .map(([spec, label], index) =>
+      mutationButton(
+        spec,
+        label,
+        base,
+        "",
+        index === 0 ? "button button-secondary" : "button-text",
+      ),
+    )
+    .join("")
+  return `<div class="action-group"><p class="action-group-title">${escapeHtml(title)}</p><div class="action-group-buttons">${buttons}</div></div>`
+}
+
+function dangerItem(spec, label, description, base) {
+  return `
+    <li class="danger-item">
+      <p class="danger-text"><strong>${escapeHtml(label)}</strong> <span>${escapeHtml(description)}</span></p>
+      ${mutationButton(spec, label, base, DANGEROUS)}
+    </li>
+  `
 }
 
 /**
- * The Actions panel for a table detail page. Internal tables get nothing;
- * exposed tables get only the exposure and index/constraint workflows the
- * frozen executor allows, with a note explaining the rest.
+ * The Actions section for a table detail page, rendered after the table's
+ * contents. Internal tables get nothing; exposed tables get only the
+ * exposure and index/constraint workflows the frozen executor allows, with
+ * a note explaining the rest. Destructive commands (drop table, disable row
+ * security) live in a separate danger zone below the safe actions.
  */
 export function renderTableActions(model) {
   if (model.classification !== "operator") {
@@ -507,71 +570,98 @@ export function renderTableActions(model) {
   }
   const base = { schema: model.schema, table: model.name }
   const groups = []
+  const danger = []
   if (model.exposed) {
     groups.push(
-      `<div class="action-group"><p class="action-group-title">Exposure</p>${mutationButton("exposure.unexpose", "Unexpose table", base)}</div>`,
+      actionGroup("Exposure", [["exposure.unexpose", "Unexpose table"]], base),
     )
   } else {
-    const tableButtons = [
-      mutationButton("table.rename", "Rename table", base),
-      mutationButton(
+    groups.push(
+      actionGroup(
+        "Structure",
+        [
+          ["column.add", "Add column"],
+          ["table.rename", "Rename table"],
+        ],
+        base,
+      ),
+      actionGroup(
+        "Row security",
+        model.rlsEnabled
+          ? [
+              ["policy.create", "Add ownership policy"],
+              ["policy.remove", "Remove ownership policy"],
+            ]
+          : [
+              ["rls.enable", "Enable row security"],
+              ["policy.create", "Add ownership policy"],
+              ["policy.remove", "Remove ownership policy"],
+            ],
+        base,
+      ),
+      actionGroup("Exposure", [["exposure.expose", "Expose table"]], base),
+    )
+    if (model.rlsEnabled) {
+      danger.push(
+        dangerItem(
+          "rls.disable",
+          "Disable row security",
+          "Every row becomes visible to any role with table privileges.",
+          base,
+        ),
+      )
+    }
+    danger.push(
+      dangerItem(
         "table.drop",
         "Drop table",
+        "Deletes the table and all of its rows. This cannot be undone.",
         base,
-        ' data-dangerous="true"',
       ),
-    ].join("")
-    const rlsButtons = model.rlsEnabled
-      ? [
-          mutationButton(
-            "rls.disable",
-            "Disable row security",
-            base,
-            ' data-dangerous="true"',
-          ),
-          mutationButton("policy.create", "Add ownership policy", base),
-          mutationButton("policy.remove", "Remove ownership policy", base),
-        ].join("")
-      : [
-          mutationButton("rls.enable", "Enable row security", base),
-          mutationButton("policy.create", "Add ownership policy", base),
-          mutationButton("policy.remove", "Remove ownership policy", base),
-        ].join("")
-    groups.push(
-      `<div class="action-group"><p class="action-group-title">Table</p>${tableButtons}</div>`,
-      `<div class="action-group"><p class="action-group-title">Columns</p>${mutationButton("column.add", "Add column", base)}</div>`,
-      `<div class="action-group"><p class="action-group-title">Row security</p>${rlsButtons}</div>`,
-      `<div class="action-group"><p class="action-group-title">Exposure</p>${mutationButton("exposure.expose", "Expose table", base)}</div>`,
     )
   }
-  const constraintButtons = [
-    mutationButton("index.create", "Create index", base),
-    mutationButton("unique.add", "Add unique constraint", base),
-    mutationButton("fk.add", "Add foreign key", base),
-  ].join("")
   groups.push(
-    `<div class="action-group"><p class="action-group-title">Indexes and constraints</p>${constraintButtons}</div>`,
+    actionGroup(
+      "Indexes and constraints",
+      [
+        ["index.create", "Create index"],
+        ["unique.add", "Add unique constraint"],
+        ["fk.add", "Add foreign key"],
+      ],
+      base,
+    ),
   )
 
   const note = model.exposed
-    ? `<p class="action-note">This table is exposed to the data API, so structural changes, row-security changes, and policy changes are unavailable. Unexpose it first; indexes and constraints stay manageable.</p>`
+    ? `<p class="callout callout-info action-note">This table is exposed to the data API, so structural changes, row-security changes, and policy changes are unavailable. Unexpose it first; indexes and constraints stay manageable.</p>`
     : ""
+  const dangerZone =
+    danger.length === 0
+      ? ""
+      : `
+    <section class="panel danger-zone" aria-labelledby="table-danger-heading">
+      <h2 id="table-danger-heading">Danger zone</h2>
+      <ul class="danger-list">${danger.join("")}</ul>
+    </section>
+  `
   return `
     <section class="panel" aria-labelledby="table-actions-heading">
       <h2 id="table-actions-heading">Actions</h2>
-      <div class="action-groups">${groups.join("")}</div>
       ${note}
+      <div class="action-groups">${groups.join("")}</div>
     </section>
+    ${dangerZone}
   `
 }
 
 /**
- * Per-column action buttons. The managed id column is lifecycle-owned, so it
- * gets none; exposed tables render no actions column at all (callers check).
- * Every label names its column so the accessible name disambiguates the
- * identical buttons across one table. Change type appears only when the
- * frozen safe-conversion matrix has a target for the column's catalogue
- * rendering.
+ * Per-column actions, collapsed into a native <details> row menu so the
+ * table stays scannable; it is keyboard-operable without any script. The
+ * managed id column is lifecycle-owned, so it gets none; exposed tables
+ * render no actions column at all (callers check). Every label names its
+ * column so the accessible name disambiguates the identical items across
+ * one table. Change type appears only when the frozen safe-conversion
+ * matrix has a target for the column's catalogue rendering.
  */
 export function renderColumnActions(model, column) {
   if (model.classification !== "operator" || model.exposed) {
@@ -583,7 +673,6 @@ export function renderColumnActions(model, column) {
   const ctx = { schema: model.schema, table: model.name, column: column.name }
   const buttons = [
     ["column.rename", `Rename ${column.name}`],
-    ["column.drop", `Drop ${column.name}`, ' data-dangerous="true"'],
     ["column.default.set", `Set default on ${column.name}`],
     ["column.default.drop", `Drop default on ${column.name}`],
     ["column.not_null.set", `Set not null on ${column.name}`],
@@ -592,11 +681,14 @@ export function renderColumnActions(model, column) {
   if (safeChangeTargets(model, column.name).length > 0) {
     buttons.push(["column.type.change", `Change type of ${column.name}`])
   }
-  return `<div class="row-actions">${buttons
-    .map(([spec, label, extra]) =>
-      mutationButton(spec, label, ctx, extra ?? ""),
+  buttons.push(["column.drop", `Drop ${column.name}`, DANGEROUS])
+  const items = buttons
+    .map(
+      ([spec, label, extra]) =>
+        `<li>${mutationButton(spec, label, ctx, extra ?? "", "menu-item")}</li>`,
     )
-    .join("")}</div>`
+    .join("")
+  return `<details class="row-menu"><summary>Actions<span class="visually-hidden"> for ${escapeHtml(column.name)}</span></summary><ul class="row-menu-list">${items}</ul></details>`
 }
 
 /** Per-index drop button (standalone indexes only). */
@@ -604,11 +696,13 @@ export function renderIndexActions(model, index) {
   if (model.classification !== "operator") {
     return ""
   }
-  return mutationButton("index.drop", `Drop ${index.name}`, {
-    schema: model.schema,
-    table: model.name,
-    name: index.name,
-  })
+  return mutationButton(
+    "index.drop",
+    `Drop ${index.name}`,
+    { schema: model.schema, table: model.name, name: index.name },
+    "",
+    "button-text row-drop",
+  )
 }
 
 /**
@@ -626,11 +720,13 @@ export function renderConstraintActions(model, constraint) {
   ) {
     return ""
   }
-  return mutationButton("constraint.drop", `Drop ${constraint.name}`, {
-    schema: model.schema,
-    table: model.name,
-    name: constraint.name,
-  })
+  return mutationButton(
+    "constraint.drop",
+    `Drop ${constraint.name}`,
+    { schema: model.schema, table: model.name, name: constraint.name },
+    "",
+    "button-text row-drop",
+  )
 }
 
 /** The "Create table" button rendered on each operator schema overview card. */
@@ -760,7 +856,7 @@ export function renderColumnRow(values) {
         <label for="${literalId}">Literal default (JSON)</label>
         <input id="${literalId}" type="text" data-col="default_value" placeholder='"untitled", 42, true, null' value="${escapeHtml(values.default_value ?? "")}" />
       </div>
-      <button type="button" class="button button-secondary column-row-remove" data-action="column-row-remove">Remove</button>
+      <button type="button" class="button-text column-row-remove" data-action="column-row-remove">Remove</button>
     </div>
   `
 }
@@ -799,6 +895,13 @@ function DEFAULT_KIND_OPTIONS(selected) {
   )
 }
 
+/** Why Apply is (un)locked, shown beside the button and wired via aria-describedby. */
+export const APPLY_REASONS = Object.freeze({
+  initial: "Locked: run a dry run first.",
+  ready: "Dry run passed. Apply runs exactly the previewed command.",
+  stale: "Locked: values changed since the preview. Run the dry run again.",
+})
+
 /**
  * The full mutation form for one spec. The form is rendered once; app.js
  * reads values back from the DOM, toggles the conditional fields and the
@@ -809,9 +912,9 @@ export function renderMutationForm(spec, ctx, values, idempotencyKey) {
     spec.confirmValue === undefined
       ? ""
       : `
-        <div class="field" data-field="confirm">
+        <div class="field callout callout-danger confirm-field" data-field="confirm">
           <label for="mf-confirm">${escapeHtml(spec.confirmLabel)}</label>
-          <input id="mf-confirm" type="text" name="confirm" autocomplete="off" />
+          <input id="mf-confirm" type="text" name="confirm" autocomplete="off" spellcheck="false" />
           <p class="field-hint">Exact value: <code>${escapeHtml(spec.confirmValue(ctx))}</code></p>
         </div>
       `
@@ -830,30 +933,35 @@ export function renderMutationForm(spec, ctx, values, idempotencyKey) {
         <fieldset class="field column-editor">
           <legend>Columns</legend>
           ${values.columns.map((column) => renderColumnRow(column)).join("")}
-          <button type="button" class="button button-secondary" data-action="column-row-add">Add column</button>
+          <button type="button" class="button-text" data-action="column-row-add">+ Add column</button>
         </fieldset>
       `
       : spec.fields.map((field) => renderField(field, values, ctx)).join("")
 
   return `
     <a href="#table/${encodeURIComponent(ctx.schema)}/${encodeURIComponent(ctx.table ?? "")}" class="back-link" data-action="mutation-cancel">&larr; Back to ${escapeHtml(ctx.table === undefined ? "schemas" : `${ctx.schema}.${ctx.table}`)}</a>
-    <section class="panel" aria-labelledby="mutation-heading">
-      <h2 id="mutation-heading">${escapeHtml(spec.heading(ctx))}</h2>
+    <section class="panel mutation-panel" aria-labelledby="mutation-heading">
+      <h2 id="mutation-heading" class="visually-hidden">${escapeHtml(spec.heading(ctx))}</h2>
       <p class="form-description">${escapeHtml(spec.description(ctx))}</p>
-      <form id="mutation-form" data-spec="${escapeHtml(spec.id)}" novalidate>
+      <form id="mutation-form" data-spec="${escapeHtml(spec.id)}" data-step="preview" novalidate>
         ${fields}
         ${confirmField}
-        <div class="field">
+        <div class="field key-field">
           <label for="mf-idempotency-key">Idempotency key</label>
-          <input id="mf-idempotency-key" type="text" value="${escapeHtml(idempotencyKey)}" readonly />
+          <input id="mf-idempotency-key" class="key-chip-input" type="text" value="${escapeHtml(idempotencyKey)}" readonly />
           <p class="field-hint">Reusing a recorded key replays the recorded outcome instead of re-executing.</p>
         </div>
         <div class="form-errors" data-role="form-errors" hidden></div>
+        <ol class="steps" aria-label="Workflow">
+          <li class="step step-preview"><span class="step-num" aria-hidden="true">1</span>Preview (dry run)</li>
+          <li class="step step-apply"><span class="step-num" aria-hidden="true">2</span>Apply</li>
+        </ol>
         <div class="form-actions">
           <button type="submit" class="button button-secondary" data-mode="dry-run">Dry run</button>
-          <button type="submit" class="button" data-mode="apply" disabled>Apply change</button>
-          <button type="button" class="button button-secondary" data-action="mutation-cancel">Cancel</button>
+          <button type="submit" class="button" aria-describedby="apply-hint" data-mode="apply" disabled>Apply change</button>
+          <button type="button" class="button-text" data-action="mutation-cancel">Cancel</button>
         </div>
+        <p class="apply-hint" id="apply-hint" data-role="apply-hint"><span class="apply-lock" aria-hidden="true"></span><span data-role="apply-reason">${escapeHtml(APPLY_REASONS.initial)}</span></p>
       </form>
       <div class="mutation-feedback" data-role="mutation-feedback" aria-live="polite"></div>
     </section>
@@ -871,9 +979,18 @@ export function renderMutationPreview(summary, idempotencyKey) {
   return `
     <div class="banner banner-preview" tabindex="-1">
       <p><strong>Dry run succeeded.</strong> ${escapeHtml(summary)}</p>
-      <p class="banner-meta">Key ${escapeHtml(idempotencyKey)} &middot; nothing changed. Review the command, then apply it.</p>
+      <p class="banner-meta">Key <code>${escapeHtml(idempotencyKey)}</code> &middot; nothing changed. Review the command, then apply it.</p>
     </div>
   `
+}
+
+function resultCommand(record) {
+  if (record === null) {
+    return ""
+  }
+  const label = commandLabel(record.command_type)
+  const type = `<code>${escapeHtml(record.command_type)}</code>`
+  return label === null ? type : `${escapeHtml(label)} (${type})`
 }
 
 /** The recorded outcome of a real execution. */
@@ -890,8 +1007,8 @@ export function renderMutationResult(record, replayed) {
     : ""
   return `
     <div class="banner banner-success" tabindex="-1">
-      <p><strong>${replayed ? "Already applied." : "Change applied."}</strong> ${escapeHtml(record === null ? "" : record.command_type)} finished with status ${escapeHtml(record === null ? "" : record.status)}.${statements}${replayNote}</p>
-      <p class="banner-meta">Recorded under key ${escapeHtml(record === null ? "" : record.idempotency_key)}.</p>
+      <p><strong>${replayed ? "Already applied." : "Change applied."}</strong> ${resultCommand(record)} finished with status ${escapeHtml(record === null ? "" : record.status)}.${statements}${replayNote}</p>
+      <p class="banner-meta">Recorded under key <code>${escapeHtml(record === null ? "" : record.idempotency_key)}</code>.</p>
     </div>
   `
 }
@@ -913,7 +1030,7 @@ export function renderMutationFailure(code, message, details) {
           .join("")}</ul>`
   return `
     <div class="banner banner-error" role="alert" tabindex="-1">
-      <p><strong>${escapeHtml(code)}.</strong> ${escapeHtml(message)}</p>
+      <p><strong class="mono">${escapeHtml(code)}.</strong> ${escapeHtml(message)}</p>
       ${detailList}
     </div>
   `
@@ -924,7 +1041,7 @@ export function renderMutationRateLimited(retryAfter) {
   const wait = retryAfter === null ? "a short while" : `${retryAfter} seconds`
   return `
     <div class="banner banner-error" role="alert" tabindex="-1">
-      <p><strong>RATE_LIMITED.</strong> The server is limiting admin requests. Wait ${escapeHtml(wait)} and try again.</p>
+      <p><strong class="mono">RATE_LIMITED.</strong> The server is limiting admin requests. Wait <strong class="countdown">${escapeHtml(wait)}</strong> and try again.</p>
     </div>
   `
 }
