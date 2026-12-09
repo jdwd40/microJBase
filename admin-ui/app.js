@@ -7,6 +7,8 @@
 
 import { createAdminClient } from "./api.js"
 import {
+  mutationCrumbs,
+  renderBreadcrumb,
   renderColumnRow,
   renderError,
   renderFormErrors,
@@ -23,6 +25,7 @@ import {
   renderSchemaList,
   renderTableDetail,
   renderEmpty,
+  tableCrumbs,
 } from "./render.js"
 import {
   historyViewModel,
@@ -45,7 +48,8 @@ const dom = {
   headerActions: document.getElementById("header-actions"),
   connectionBadge: document.getElementById("connection-badge"),
   signOut: document.getElementById("sign-out"),
-  nav: document.querySelector(".side-nav"),
+  nav: document.getElementById("app-nav"),
+  breadcrumb: document.getElementById("breadcrumb"),
   heading: document.getElementById("view-heading"),
   status: document.getElementById("view-status"),
   content: document.getElementById("view-content"),
@@ -108,6 +112,7 @@ function showLogin(errorMessage) {
   clearRetryTimer()
   formState = null
   dom.layout.hidden = true
+  dom.nav.hidden = true
   dom.headerActions.hidden = true
   dom.loginMain.hidden = false
   dom.loginContent.innerHTML = renderLogin(errorMessage ?? null)
@@ -120,6 +125,7 @@ function showLogin(errorMessage) {
 function enterApp() {
   dom.loginMain.hidden = true
   dom.layout.hidden = false
+  dom.nav.hidden = false
   dom.headerActions.hidden = false
   navigate()
 }
@@ -189,8 +195,11 @@ function parseHash(hash) {
   return { view: "schemas" }
 }
 
-function updateNav(active) {
+function updateNav(active, crumbs = null) {
   dom.nav.innerHTML = renderNav(active)
+  const trail = crumbs === null ? "" : renderBreadcrumb(crumbs)
+  dom.breadcrumb.innerHTML = trail
+  dom.breadcrumb.hidden = trail === ""
 }
 
 async function loadSchemas(banner = null) {
@@ -236,7 +245,7 @@ async function loadSchemas(banner = null) {
 }
 
 async function loadTableDetail(schema, table, banner = null) {
-  updateNav("schemas")
+  updateNav("schemas", tableCrumbs(schema, table))
   const heading = `${schema}.${table}`
   const cacheKey = `${schema}.${table}`
   let model = tableCache.get(cacheKey)
@@ -476,7 +485,7 @@ function openMutation(specId, source) {
   }
   const key = newIdempotencyKey()
   formState = { spec, ctx, key, fingerprint: null }
-  updateNav("schemas")
+  updateNav("schemas", mutationCrumbs(spec, ctx))
   setView(
     renderMutationForm(spec, ctx, values, key),
     spec.heading(ctx),
@@ -632,6 +641,16 @@ function bindEvents() {
 
   window.addEventListener("hashchange", () => {
     navigate()
+  })
+
+  // A crumb can point at the route already in the address bar (an open
+  // mutation form keeps its table's hash), where no hashchange would fire.
+  dom.breadcrumb.addEventListener("click", (event) => {
+    const link = event.target.closest("a[href]")
+    if (link !== null && link.getAttribute("href") === window.location.hash) {
+      event.preventDefault()
+      navigate()
+    }
   })
 
   dom.content.addEventListener("click", (event) => {

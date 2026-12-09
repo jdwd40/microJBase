@@ -82,3 +82,60 @@ export function formatColumnList(columns) {
   }
   return columns.map((name) => (name === null ? "expression" : name)).join(", ")
 }
+
+// Short human labels for the typed workflows, keyed by mutation spec id. The
+// breadcrumb names the open form with these, and the history view maps the
+// recorded command_type (always "schema." + a spec-like path) onto them.
+const ACTION_LABELS = {
+  "table.create": "Create table",
+  "table.rename": "Rename table",
+  "table.drop": "Drop table",
+  "column.add": "Add column",
+  "column.rename": "Rename column",
+  "column.drop": "Drop column",
+  "column.default.set": "Set default",
+  "column.default.drop": "Drop default",
+  "column.not_null.set": "Set not null",
+  "column.nullable": "Allow null",
+  "column.type.change": "Change column type",
+  "index.create": "Create index",
+  "index.drop": "Drop index",
+  "unique.add": "Add unique constraint",
+  "constraint.drop": "Drop constraint",
+  "fk.add": "Add foreign key",
+  "exposure.expose": "Expose table",
+  "exposure.unexpose": "Unexpose table",
+  "rls.enable": "Enable row security",
+  "rls.disable": "Disable row security",
+  "policy.create": "Add ownership policy",
+  "policy.remove": "Remove ownership policy",
+}
+
+// Recorded command types whose path differs from the UI spec id.
+const COMMAND_SPEC_ALIASES = {
+  "column.not_null.drop": "column.nullable",
+  "constraint.unique.add": "unique.add",
+  "foreign_key.add": "fk.add",
+}
+
+/** Short label for a mutation spec id, or null when unknown. */
+export function actionLabel(specId) {
+  return Object.hasOwn(ACTION_LABELS, specId) ? ACTION_LABELS[specId] : null
+}
+
+/**
+ * Human label for a recorded command type ("schema.column.add" -> "Add
+ * column"), or null for a type the UI has no workflow for; callers then show
+ * the raw type alone.
+ */
+export function commandLabel(commandType) {
+  const type = String(commandType)
+  if (!type.startsWith("schema.")) {
+    return null
+  }
+  const path = type.slice("schema.".length)
+  const specId = Object.hasOwn(COMMAND_SPEC_ALIASES, path)
+    ? COMMAND_SPEC_ALIASES[path]
+    : path
+  return actionLabel(specId)
+}

@@ -4,6 +4,8 @@
 // escapeHtml because catalogue data (schema/table/column names) is untrusted.
 
 import {
+  actionLabel,
+  commandLabel,
   escapeHtml,
   formatColumnList,
   formatUtcDateTime,
@@ -22,13 +24,15 @@ export function renderLogin(errorMessage) {
         <label for="operator-token">Operator token</label>
         <input
           id="operator-token"
+          class="input-mono"
           name="operator-token"
           type="password"
           autocomplete="off"
+          spellcheck="false"
           required
         />
       </div>
-      <button type="submit" class="button">Sign in</button>
+      <button type="submit" class="button button-block">Sign in</button>
     </form>
   `
 }
@@ -44,6 +48,63 @@ export function renderNav(active) {
   `
 }
 
+/**
+ * Breadcrumb trail for detail and form views. items: [{label, href?}]; the
+ * last item is the current page. Returns "" for top-level views (the caller
+ * hides the nav then).
+ */
+export function renderBreadcrumb(items) {
+  if (!Array.isArray(items) || items.length < 2) {
+    return ""
+  }
+  const last = items.length - 1
+  const crumbs = items
+    .map((item, index) => {
+      const mono = item.mono ? " crumb-mono" : ""
+      if (index === last) {
+        return `<li><span class="crumb-current${mono}" aria-current="page">${escapeHtml(item.label)}</span></li>`
+      }
+      if (item.href) {
+        return `<li><a class="crumb-link${mono}" href="${escapeHtml(item.href)}">${escapeHtml(item.label)}</a></li>`
+      }
+      return `<li><span class="crumb-text${mono}">${escapeHtml(item.label)}</span></li>`
+    })
+    .join("")
+  return `<ol>${crumbs}</ol>`
+}
+
+/** Hash route of a table detail view. */
+export function tableHref(schema, table) {
+  return `#table/${encodeURIComponent(schema)}/${encodeURIComponent(table)}`
+}
+
+/** Breadcrumb items for a table detail view. */
+export function tableCrumbs(schema, table) {
+  return [
+    { label: "Schemas", href: "#schemas" },
+    { label: schema, mono: true },
+    { label: table, mono: true },
+  ]
+}
+
+/** Breadcrumb items for an open mutation form. */
+export function mutationCrumbs(spec, ctx) {
+  const label = actionLabel(spec.id) ?? spec.heading(ctx)
+  if (ctx.table === undefined) {
+    return [
+      { label: "Schemas", href: "#schemas" },
+      { label: ctx.schema, mono: true },
+      { label },
+    ]
+  }
+  return [
+    { label: "Schemas", href: "#schemas" },
+    { label: ctx.schema, mono: true },
+    { label: ctx.table, mono: true, href: tableHref(ctx.schema, ctx.table) },
+    { label },
+  ]
+}
+
 export function renderLoading(heading, message) {
   return `
     <section class="panel state-panel" aria-label="${escapeHtml(heading)}">
@@ -56,7 +117,7 @@ export function renderLoading(heading, message) {
 
 export function renderEmpty(heading, message) {
   return `
-    <section class="panel state-panel">
+    <section class="panel state-panel state-empty">
       <h2>${escapeHtml(heading)}</h2>
       <p>${escapeHtml(message)}</p>
     </section>
@@ -65,7 +126,7 @@ export function renderEmpty(heading, message) {
 
 export function renderError(heading, message) {
   return `
-    <section class="panel state-panel" role="alert">
+    <section class="panel state-panel state-error" role="alert">
       <h2>${escapeHtml(heading)}</h2>
       <p>${escapeHtml(message)}</p>
       <button type="button" class="button" data-action="retry">Retry</button>
@@ -80,7 +141,7 @@ export function renderRateLimited(retryAfter) {
       <h2>Rate limit exceeded</h2>
       <p>
         The server is limiting admin requests. Retrying automatically in
-        <strong data-retry-after>${escapeHtml(wait)}</strong>.
+        <strong class="countdown" data-retry-after>${escapeHtml(wait)}</strong>.
       </p>
     </section>
   `
@@ -93,22 +154,53 @@ function classificationBadge(classification) {
   return ""
 }
 
-function exposureBadges(table) {
-  if (table.exposed) {
-    const alias = table.alias === null ? "" : ` as ${escapeHtml(table.alias)}`
-    return `<span class="badge badge-exposed">Exposed${alias}</span>`
-  }
-  return '<span class="badge badge-muted">Not exposed</span>'
+const LOCK_ICON =
+  '<svg class="icon" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false"><path fill="currentColor" d="M5 7V5a3 3 0 0 1 6 0v2h.5A1.5 1.5 0 0 1 13 8.5v5a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 3 13.5v-5A1.5 1.5 0 0 1 4.5 7H5Zm1.5 0h3V5a1.5 1.5 0 0 0-3 0v2Z"/></svg>'
+
+function indicator(kind, state, visibleLabel, fullText, glyph = "") {
+  return `<span class="ind ind-${kind} is-${state}" title="${escapeHtml(fullText)}">${glyph}<span class="ind-label" aria-hidden="true">${escapeHtml(visibleLabel)}</span><span class="visually-hidden">${escapeHtml(fullText)}</span></span>`
 }
 
-function rlsBadges(table) {
-  if (table.rlsEnabled && table.rlsForced) {
-    return '<span class="badge">RLS forced</span>'
-  }
-  if (table.rlsEnabled) {
-    return '<span class="badge">RLS</span>'
-  }
-  return '<span class="badge badge-muted">RLS off</span>'
+/**
+ * The compact table-state strip: data API exposure, row security, and the
+ * internal marker. Every indicator carries its full meaning as text (title
+ * plus visually-hidden copy) and a distinct glyph shape, so state is never
+ * conveyed by colour alone.
+ */
+export function renderStateStrip(table) {
+  const exposure = table.exposed
+    ? indicator(
+        "api",
+        "on",
+        "API",
+        `Exposed as ${table.alias ?? "?"}`,
+        '<span class="ind-dot" aria-hidden="true"></span>',
+      )
+    : indicator(
+        "api",
+        "off",
+        "API",
+        "Not exposed",
+        '<span class="ind-dot" aria-hidden="true"></span>',
+      )
+  const rlsState =
+    table.rlsEnabled && table.rlsForced
+      ? ["forced", "RLS forced"]
+      : table.rlsEnabled
+        ? ["on", "RLS on"]
+        : ["off", "RLS off"]
+  const rls = indicator(
+    "rls",
+    rlsState[0],
+    "RLS",
+    rlsState[1],
+    '<span class="ind-dot" aria-hidden="true"></span>',
+  )
+  const internal =
+    table.classification === "internal"
+      ? indicator("internal", "on", "Internal", "Internal object", LOCK_ICON)
+      : '<span class="ind ind-internal is-off" aria-hidden="true"></span>'
+  return `<span class="state-strip">${exposure}${rls}${internal}</span>`
 }
 
 export function renderSchemaList(summary) {
@@ -121,47 +213,43 @@ export function renderSchemaList(summary) {
   const sections = summary.schemas.map((schema) => {
     const rows =
       schema.tables.length === 0
-        ? `<tr><td colspan="4">No tables in this schema.</td></tr>`
+        ? `<tr><td colspan="4" class="empty-row">No tables in this schema.</td></tr>`
         : schema.tables
             .map((table) => {
               return `
-                <tr>
-                  <td>
+                <tr class="row-link">
+                  <td data-label="Table">
                     <button
                       type="button"
                       class="row-button"
                       data-action="open-table"
                       data-schema="${escapeHtml(table.schema)}"
                       data-table="${escapeHtml(table.name)}"
-                    >${escapeHtml(`${table.schema}.${table.name}`)}</button>
+                    ><span class="name-prefix">${escapeHtml(table.schema)}.</span>${escapeHtml(table.name)}</button>
                   </td>
-                  <td>${escapeHtml(humanize(table.kind))}</td>
-                  <td>
-                    ${classificationBadge(table.classification)}
-                    ${exposureBadges(table)}
-                    ${rlsBadges(table)}
-                  </td>
-                  <td>${table.columnCount}</td>
+                  <td data-label="Kind" class="muted">${escapeHtml(humanize(table.kind))}</td>
+                  <td data-label="State">${renderStateStrip(table)}</td>
+                  <td data-label="Columns" class="muted num">${table.columnCount}</td>
                 </tr>
               `
             })
             .join("")
     return `
-      <section class="panel" aria-labelledby="schema-${escapeHtml(schema.name)}">
+      <section class="panel schema-section" aria-labelledby="schema-${escapeHtml(schema.name)}">
         <div class="panel-heading-row">
-          <h2 id="schema-${escapeHtml(schema.name)}">
-            ${escapeHtml(schema.name)}
+          <h2 id="schema-${escapeHtml(schema.name)}" class="schema-heading">
+            <span class="mono">${escapeHtml(schema.name)}</span>
             ${classificationBadge(schema.classification)}
           </h2>
           ${schema.classification === "operator" ? renderCreateTableButton(schema.name) : ""}
         </div>
-        <table class="table-list">
+        <table class="table-list table-cards">
           <thead>
             <tr>
               <th scope="col">Table</th>
-              <th scope="col">Kind</th>
-              <th scope="col">State</th>
-              <th scope="col">Columns</th>
+              <th scope="col" class="col-kind">Kind</th>
+              <th scope="col" class="col-state">State</th>
+              <th scope="col" class="num col-count">Columns</th>
             </tr>
           </thead>
           <tbody>${rows}</tbody>
@@ -317,23 +405,45 @@ export function renderTableDetail(table) {
   `
 }
 
+const STATUS_STATES = new Set(["succeeded", "failed", "pending"])
+
+function historyCommandCell(row) {
+  const label = commandLabel(row.commandType)
+  const primary =
+    label === null
+      ? `<span class="cmd-label mono">${escapeHtml(row.commandType)}</span>`
+      : `<span class="cmd-label">${escapeHtml(label)}</span>`
+  const type =
+    label === null
+      ? ""
+      : `<code class="cmd-type">${escapeHtml(row.commandType)}</code>`
+  return `
+    ${primary}
+    <span class="cmd-meta">${type}<span class="key-chip" title="${escapeHtml(row.idempotencyKey)}"><span class="visually-hidden">Idempotency key </span>${escapeHtml(row.idempotencyKey)}</span></span>
+  `
+}
+
+function historyStatusCell(row) {
+  const state = STATUS_STATES.has(row.status) ? row.status : "unknown"
+  const error =
+    row.errorCode === null
+      ? ""
+      : ` <span class="badge badge-error">${escapeHtml(row.errorCode)}</span>`
+  return `<span class="status status-${state}"><span class="status-dot" aria-hidden="true"></span>${escapeHtml(humanize(row.status))}</span>${error}`
+}
+
 export function renderHistory(view) {
   const rows =
     view.rows.length === 0
-      ? '<tr><td colspan="5">No operations recorded yet.</td></tr>'
+      ? '<tr><td colspan="4" class="empty-row">No operations recorded yet.</td></tr>'
       : view.rows
           .map((row) => {
-            const error =
-              row.errorCode === null
-                ? ""
-                : `<span class="badge badge-internal">${escapeHtml(row.errorCode)}</span>`
             return `
               <tr>
-                <td>${escapeHtml(formatUtcDateTime(row.createdAt))}</td>
-                <td>${escapeHtml(row.commandType)}</td>
-                <td>${escapeHtml(row.idempotencyKey)}</td>
-                <td>${escapeHtml(humanize(row.status))} ${error}</td>
-                <td>${escapeHtml(row.finishedAt === null ? "—" : formatUtcDateTime(row.finishedAt))}</td>
+                <td data-label="Created" class="timestamp">${escapeHtml(formatUtcDateTime(row.createdAt))}</td>
+                <td data-label="Command" class="cmd">${historyCommandCell(row)}</td>
+                <td data-label="Status">${historyStatusCell(row)}</td>
+                <td data-label="Finished" class="timestamp">${escapeHtml(row.finishedAt === null ? "—" : formatUtcDateTime(row.finishedAt))}</td>
               </tr>
             `
           })
@@ -342,13 +452,12 @@ export function renderHistory(view) {
   const to = view.rows.length === 0 ? 0 : view.offset + view.rows.length
   return `
     <section class="panel" aria-labelledby="history-panel-heading">
-      <h2 id="history-panel-heading">Operation history</h2>
-      <table class="table-list">
+      <h2 id="history-panel-heading" class="visually-hidden">Operation history</h2>
+      <table class="table-list table-cards history-table">
         <thead>
           <tr>
             <th scope="col">Created</th>
             <th scope="col">Command</th>
-            <th scope="col">Idempotency key</th>
             <th scope="col">Status</th>
             <th scope="col">Finished</th>
           </tr>
@@ -357,7 +466,7 @@ export function renderHistory(view) {
       </table>
       <div class="pagination">
         <button type="button" class="button button-secondary" data-action="history-prev"${view.hasPrevious ? "" : " disabled"}>Previous</button>
-        <span>Showing ${from}&ndash;${to}</span>
+        <span class="num muted">Showing ${from}&ndash;${to}</span>
         <button type="button" class="button button-secondary" data-action="history-next"${view.hasNext ? "" : " disabled"}>Next</button>
       </div>
     </section>
@@ -526,7 +635,7 @@ export function renderConstraintActions(model, constraint) {
 
 /** The "Create table" button rendered on each operator schema overview card. */
 export function renderCreateTableButton(schemaName) {
-  return `<button type="button" class="button button-secondary" data-action="mutation-open" data-spec="table.create" data-schema="${escapeHtml(schemaName)}">Create table</button>`
+  return `<button type="button" class="button-text" data-action="mutation-open" data-spec="table.create" data-schema="${escapeHtml(schemaName)}">Create table</button>`
 }
 
 // --- typed mutation form rendering -----------------------------------------

@@ -210,3 +210,47 @@ describe("view-models", () => {
     expect(() => viewModels.historyViewModel({ data: [] })).toThrow()
   })
 })
+
+describe("format.commandLabel", () => {
+  it("maps every recorded schema command type onto a workflow label", () => {
+    const types = {
+      "schema.table.create": "Create table",
+      "schema.table.rename": "Rename table",
+      "schema.table.drop": "Drop table",
+      "schema.column.add": "Add column",
+      "schema.column.rename": "Rename column",
+      "schema.column.drop": "Drop column",
+      "schema.column.default.set": "Set default",
+      "schema.column.default.drop": "Drop default",
+      "schema.column.not_null.set": "Set not null",
+      "schema.column.not_null.drop": "Allow null",
+      "schema.column.type.change": "Change column type",
+      "schema.index.create": "Create index",
+      "schema.index.drop": "Drop index",
+      "schema.constraint.unique.add": "Add unique constraint",
+      "schema.constraint.drop": "Drop constraint",
+      "schema.foreign_key.add": "Add foreign key",
+      "schema.exposure.expose": "Expose table",
+      "schema.exposure.unexpose": "Unexpose table",
+      "schema.rls.enable": "Enable row security",
+      "schema.rls.disable": "Disable row security",
+      "schema.policy.create": "Add ownership policy",
+      "schema.policy.remove": "Remove ownership policy",
+    }
+    for (const [type, label] of Object.entries(types)) {
+      expect(format.commandLabel(type)).toBe(label)
+    }
+  })
+
+  it("returns null for unknown or unprefixed types", () => {
+    expect(format.commandLabel("schema.nope")).toBeNull()
+    expect(format.commandLabel("table.create")).toBeNull()
+    expect(format.commandLabel("schema.__proto__")).toBeNull()
+  })
+
+  it("labels every mutation spec", () => {
+    for (const id of Object.keys(viewModels.MUTATION_SPECS)) {
+      expect(format.actionLabel(id)).not.toBeNull()
+    }
+  })
+})

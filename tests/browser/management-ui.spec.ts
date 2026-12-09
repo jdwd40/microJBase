@@ -420,7 +420,11 @@ test.describe("responsive and accessible shell", () => {
 
     // Keyboard: from the focused heading, Tab moves into the content and
     // lands on the first schema's "Create table" action, then the first
-    // table row button, whatever the seeded state is.
+    // table row button, whatever the seeded state is. Wait for the loaded
+    // overview first: while the loading panel shows, the heading is focused
+    // but nothing after it is tabbable, so Tab would wrap to the skip link.
+    await expect(page.locator("#main .row-button").first()).toBeVisible()
+    await expect(page.locator("#view-heading")).toBeFocused()
     await page.keyboard.press("Tab")
     await expect(
       page.getByRole("button", { name: "Create table" }).first(),
